@@ -5,8 +5,8 @@
 <h1 align="center">SnapLauncher</h1>
 
 <p align="center">
-  <strong>A calmer, faster home screen for Android TV.</strong><br>
-  Inspired by tvOS. Built for the big screen.
+  <strong>A tvOS-inspired custom launcher for Android TV and NVIDIA SHIELD.</strong><br>
+  A calmer, faster home screen: five apps, one hero, no clutter. Free and open source.
 </p>
 
 <p align="center">
@@ -19,14 +19,14 @@
 <br>
 
 <p align="center">
-  <img src="docs/images/home.jpg" width="100%" alt="SnapLauncher home screen: a full-bleed hero above a shelf of five large app tiles">
+  <img src="docs/images/home.jpg" width="100%" alt="SnapLauncher, a custom Android TV home screen launcher: full-bleed hero banner above a top shelf of five large app tiles">
 </p>
 
 <br>
 
 ## Less clutter. More television.
 
-Most TV launchers are a wall of recommendations. SnapLauncher is the opposite: five apps you actually use, one beautiful banner, and nothing else in the way. Every movement is a spring, every press lands instantly, and **Back never throws you out of Home.**
+Most Android TV home screens are a wall of recommendations and ads. **SnapLauncher is a free, open-source Android TV launcher** that replaces the stock home screen with something closer to Apple TV: five apps you actually use, one beautiful banner, and nothing else in the way. It was built and tested on an **NVIDIA SHIELD TV Pro**. Every movement is a spring, every press lands instantly, and **Back never throws you out of Home.**
 
 <br>
 
@@ -163,6 +163,73 @@ Values are compiled into the APK, so **do not share builds that contain real val
 - An app's own home-screen rows can only be read by system-privileged launchers, so SnapLauncher falls back to TMDB or a plain hero.
 - Android's TV provider carries no ratings, which is why the TMDB check exists.
 - The SHIELD draws its interface at 1080p and upscales it. That cannot be changed without root.
+
+</details>
+
+<br>
+
+## Questions
+
+<details>
+<summary><strong>How do I change the home screen on my NVIDIA SHIELD?</strong></summary>
+
+<br>
+
+Install SnapLauncher with ADB, then turn off the stock launcher for your user (`pm disable-user`). Android TV then uses SnapLauncher as Home. No root is needed, and it's reversible with one command. Full steps are in [Get started](#get-started).
+
+</details>
+
+<details>
+<summary><strong>Does it need root?</strong></summary>
+
+<br>
+
+No. Everything uses standard ADB commands and normal Android permissions.
+
+</details>
+
+<details>
+<summary><strong>Will pressing Back switch me to another launcher?</strong></summary>
+
+<br>
+
+No. SnapLauncher is a single-task Home activity and swallows Back on the home screen, so it never drops you into the stock launcher.
+
+</details>
+
+<details>
+<summary><strong>How do I go back to the original Android TV launcher?</strong></summary>
+
+<br>
+
+Run `adb shell pm enable com.google.android.tvlauncher`, then uninstall SnapLauncher if you wish.
+
+</details>
+
+<details>
+<summary><strong>Does it work on other Android TV and Google TV devices?</strong></summary>
+
+<br>
+
+It targets Android TV 8 and newer and uses only standard launcher APIs, so it should work on other devices. It has only been tested on an NVIDIA SHIELD TV Pro (2019) running Android 11. Reports for other devices are welcome as issues.
+
+</details>
+
+<details>
+<summary><strong>Is it safe for kids and family viewing?</strong></summary>
+
+<br>
+
+Hero content is filtered to G, PG, TV-Y, TV-G and TV-PG, and anything unrated or uncertain is hidden. See [Safe for the living room](#safe-for-the-living-room).
+
+</details>
+
+<details>
+<summary><strong>Can I use my own Plex library on the home screen?</strong></summary>
+
+<br>
+
+Yes. Set `plex.url` in `config.properties` and the Plex hero shows family-rated titles from your own server, with Play opening Plex.
 
 </details>
 
