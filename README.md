@@ -32,7 +32,7 @@ Most TV launchers are a wall of recommendations. SnapLauncher is the opposite: f
 
 ## A hero that follows you
 
-Move across the shelf and the banner changes with the app. Netflix, Prime Video and Apple TV show what is trending, Plex can show your own library, and each one slides through a quiet carousel.
+Move across the shelf and the banner changes with the app. Netflix, Prime Video and Apple TV show what is trending, Plex shows family-rated picks from your own library, and each one slides through a quiet carousel.
 
 <p align="center">
   <img src="docs/images/hero-prime.jpg" width="100%" alt="The hero banner showing a trending Prime Video title">
@@ -78,6 +78,7 @@ Hold **OK** on any app. A menu opens right beside it so you can move it, pin it 
 | **App grid** | Six per row, one continuous scroll, NEW badges for 48 hours |
 | **Heroes** | Per-app banners with a carousel, from TMDB or your own Plex server |
 | **Control Center** | tvOS-style grid for quick settings and notifications |
+| **Search and voice** | One-press Google search and Assistant from the top bar |
 | **Navigation** | Back stays on Home. OK launches. Hold OK or Menu edits |
 | **Motion** | Spring physics throughout, with one soft glide between shelf and grid |
 | **Icons** | [Lucide](https://lucide.dev), drawn as native vectors |

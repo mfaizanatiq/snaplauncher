@@ -75,6 +75,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -391,8 +392,16 @@ private fun loadPlex(onItem: (HeroItem) -> Unit) {
         (0 until (md?.length() ?: 0)).map { md!!.getJSONObject(it) }
     }.getOrDefault(emptyList())
 
+    // Ask the server for family-rated titles directly, so the hero fills up even when what was added or watched lately is mature.
+    val family = runCatching {
+        val dirs = JSONObject(String(httpGet("$base/library/sections")!!)).getJSONObject("MediaContainer").optJSONArray("Directory")
+        (0 until (dirs?.length() ?: 0)).map { dirs!!.getJSONObject(it) }.filter { it.optString("type") in setOf("movie", "show") }
+    }.getOrDefault(emptyList()).flatMap { d ->
+        list("/library/sections/${d.optString("key")}/all?contentRating=" + SAFE_RATINGS.joinToString(",") +
+            "&sort=addedAt:desc&X-Plex-Container-Start=0&X-Plex-Container-Size=8").map { "FAMILY PICKS" to it }
+    }
     val all = list("/library/onDeck?X-Plex-Container-Start=0&X-Plex-Container-Size=8").map { "CONTINUE WATCHING" to it } +
-        list("/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=12").map { "RECENTLY ADDED" to it }
+        list("/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=12").map { "RECENTLY ADDED" to it } + family
     val seen = HashSet<String>()
     var count = 0
     for ((tag, m) in all) {
@@ -545,14 +554,21 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         withContext(Dispatchers.IO) {
             if (homeSignal == 0) { requestProgramInit(ctx); delay(2500) }
             val labels = a.byPkg.mapValues { it.value.label }
-            loadTvPrograms(ctx, labels).forEach { (pkg, items) -> if (items.isNotEmpty()) heroes[pkg] = items }
-            if (BuildConfig.PLEX_URL.isBlank()) return@withContext
-            if (homeSignal > 0 && heroes.containsKey(PLEX_PKG)) return@withContext  // already have it; avoid flicker
-            val acc = ArrayList<HeroItem>()
-            for (attempt in 0 until 3) {
-                loadPlex { acc.add(it); heroes[PLEX_PKG] = acc.toList() }
-                if (acc.isNotEmpty()) break
-                delay(4000L * (attempt + 1))
+            // Plex and the TV-provider feeds are independent, so neither waits on the other (TMDB checks can be slow).
+            coroutineScope {
+                launch {
+                    loadTvPrograms(ctx, labels).forEach { (pkg, items) -> if (items.isNotEmpty()) heroes[pkg] = items }
+                }
+                launch {
+                    if (BuildConfig.PLEX_URL.isBlank()) return@launch
+                    if (homeSignal > 0 && heroes.containsKey(PLEX_PKG)) return@launch  // already have it; avoid flicker
+                    val acc = ArrayList<HeroItem>()
+                    for (attempt in 0 until 3) {
+                        loadPlex { acc.add(it); heroes[PLEX_PKG] = acc.toList() }
+                        if (acc.isNotEmpty()) break
+                        delay(4000L * (attempt + 1))
+                    }
+                }
             }
         }
     }
@@ -724,11 +740,17 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         // Pinned top bar: fades a scrim in once the page has scrolled so it stays readable over the rows.
         val pastHero by remember { derivedStateOf { colState.firstVisibleItemIndex > 0 } }
         val scrolled by animateFloatAsState(if (pastHero) 1f else 0f, tween(200), label = "topscrim")
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(h * 0.16f).graphicsLayer { alpha = scrolled }
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(h * 0.16f).graphicsLayer { alpha = 0.55f + 0.45f * scrolled }
             .background(Brush.verticalGradient(0f to Bg, 0.7f to Bg.copy(alpha = 0.85f), 1f to Color.Transparent)))
         Row(Modifier.align(Alignment.TopEnd).padding(top = h * 0.04f, end = w * 0.05f),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(w * 0.012f)) {
             Clock(w)
+            GlyphButton(Lucide.Search, w, settled) {
+                launch(ctx, Intent("android.search.action.GLOBAL_SEARCH").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            GlyphButton(Lucide.Mic, w, settled) {
+                launch(ctx, Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
             GlyphButton(Lucide.Bell, w, settled) {
                 launch(ctx, Intent("com.android.tv.action.OPEN_NOTIFICATIONS_PANEL").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
@@ -967,6 +989,7 @@ private fun GridRow(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Tile(app: AppEntry, tileW: Dp, req: FocusRequester, onFocus: (AppEntry?) -> Unit, onLongClick: (Rect) -> Unit, onClick: () -> Unit) {
+    val view = LocalView.current
     var hasFocus by remember { mutableStateOf(false) }
     var longFired by remember { mutableStateOf(false) }
     val downSeen = remember { booleanArrayOf(false) }      // a key-up only counts if this tile saw the matching key-down
@@ -990,7 +1013,7 @@ private fun Tile(app: AppEntry, tileW: Dp, req: FocusRequester, onFocus: (AppEnt
                 .background(if (app.art == null) app.accent else app.accent.copy(alpha = 0.35f).compositeOverBlack())
                 .onGloballyPositioned { bounds[0] = it.boundsInRoot() }
                 .focusRequester(req)
-                .onFocusChanged { hasFocus = it.isFocused; if (it.isFocused) onFocus(app) }
+                .onFocusChanged { hasFocus = it.isFocused; if (it.isFocused) { onFocus(app); view.playSoundEffect(android.view.SoundEffectConstants.NAVIGATION_RIGHT) } }
                 .onPreviewKeyEvent { e ->
                     // OK on the remote: swallow the key-down so the default clickable can't drop focus on this OS,
                     // launch on key-up, and treat a held key (repeats) or Menu as "customise this tile".
