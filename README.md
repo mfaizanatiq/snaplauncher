@@ -97,7 +97,7 @@ Hero artwork is held to a family-friendly standard. Titles must carry an explici
 **1. Build**
 
 ```bash
-git clone https://github.com/<you>/snaplauncher.git
+git clone https://github.com/mfaizanatiq/snaplauncher.git
 cd snaplauncher
 ./gradlew :app:assembleDebug
 ```
