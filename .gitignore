@@ -1,0 +1,23 @@
+# Build output
+build/
+.gradle/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Local / private configuration (never commit)
+local.properties
+config.properties
+*.keystore
+*.jks
+*.p12
+
+# IDE and OS
+.idea/
+*.iml
+.DS_Store
+captures/
+.cxx/
+.externalNativeBuild/
+.kotlin/
