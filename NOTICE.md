@@ -21,6 +21,11 @@ The icons in `app/src/main/java/app/snaplauncher/LucideIcons.kt` are converted f
 This product uses the TMDB API but is not endorsed or certified by TMDB. Artwork and titles shown in the
 optional "Trending on ..." heroes come from [The Movie Database](https://www.themoviedb.org).
 
+## Screenshots
+The images in `docs/images/` are captured from a real device running SnapLauncher. They show app tiles and
+title artwork supplied by the apps and by TMDB, reproduced only to demonstrate the launcher. They contain no
+personal data (a dedicated demo build, limited to mainstream apps and with Plex disabled, was used).
+
 ## Trademarks
 Apple, Apple TV and tvOS are trademarks of Apple Inc. Netflix, Prime Video, Plex, YouTube and the other
 service names are trademarks of their respective owners. This project is an independent, unofficial launcher

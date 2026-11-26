@@ -121,6 +121,8 @@ private const val INIT_PROGRAMS = "android.media.tv.action.INITIALIZE_PROGRAMS"
 private const val SHELF_SIZE = 5
 private const val GRID_COLUMNS = 6
 private const val PREFS = "snap"
+/** Optional allow-list from config (only.packages). Empty = show every app. Handy for clean screenshots. */
+private val ONLY: Set<String> = BuildConfig.ONLY_PACKAGES.split(",").filter { it.isNotEmpty() }.toSet()
 
 /** Return-to-Home safety net: stop a video that an app keeps playing after you leave it (e.g. Binge hides on Back). */
 private const val STOP_VIDEO_ON_HOME = true
@@ -239,6 +241,7 @@ private suspend fun loadApps(ctx: Context): Apps = coroutineScope {
     val infos = (query(Intent.CATEGORY_LEANBACK_LAUNCHER) + query(Intent.CATEGORY_LAUNCHER))
         .distinctBy { it.activityInfo.packageName }
         .filter { it.activityInfo.packageName != ctx.packageName }
+        .filter { ONLY.isEmpty() || it.activityInfo.packageName in ONLY }   // optional allow-list (config.properties: only.packages)
 
     val entries = infos.map { ri ->
         async(Dispatchers.Default) {

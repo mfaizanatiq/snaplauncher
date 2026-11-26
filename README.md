@@ -1,51 +1,178 @@
-# SnapLauncher
+<p align="center">
+  <img src="docs/images/icon.svg" width="112" alt="SnapLauncher">
+</p>
 
-A fast, tvOS-inspired home screen for Android TV / NVIDIA Shield, built with Jetpack Compose.
+<h1 align="center">SnapLauncher</h1>
 
-- **Top shelf**: five large, customisable app blocks in the lower third. Hold OK (or press Menu) on any app to move it left or right, add it to / remove it from the shelf, open App Info, or uninstall it.
-- **App grid**: every other app, six per row, scrolling up as one page so the hero leaves the screen. Newly installed apps appear first with a **NEW** badge for 48 hours.
-- **Hero banner** that follows the selected app, with an auto-advancing carousel.
-- **Control Center** (top right): a tvOS-style grid for Network, Sound, Apps, Storage, All Settings and Get Apps, plus a notifications button.
-- **Back never leaves Home**, so you don't bounce between launchers.
-- **Family-safe by default**: hero content is limited to G / PG / TV-Y / TV-G / TV-PG. Titles from apps that publish no rating are shown only if TMDB confirms a safe rating, otherwise they are hidden. See `SAFE_RATINGS` in `MainActivity.kt` to change it.
-- Returning Home stops a video that an app left playing in the background (`STOP_VIDEO_ON_HOME`).
+<p align="center">
+  <strong>A calmer, faster home screen for Android TV.</strong><br>
+  Inspired by tvOS. Built for the big screen.
+</p>
 
-> Not affiliated with Apple, Netflix, Plex or any other service. See [NOTICE.md](NOTICE.md).
+<p align="center">
+  <img alt="Android TV 8+" src="https://img.shields.io/badge/Android%20TV-8%2B-1d1d1f?style=flat-square&logo=androidtv&logoColor=white">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.2-1d1d1f?style=flat-square&logo=kotlin&logoColor=white">
+  <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-1d1d1f?style=flat-square&logo=jetpackcompose&logoColor=white">
+  <img alt="MIT License" src="https://img.shields.io/badge/License-MIT-1d1d1f?style=flat-square">
+</p>
 
-## Requirements
-- Android TV device on Android 8+ (developed on a 2019 SHIELD TV Pro, Android 11)
-- JDK 17 and the Android SDK (platform 36). A `local.properties` pointing at your SDK is created by Android Studio, or write `sdk.dir=/path/to/Android/sdk` yourself.
+<br>
 
-## Configure (optional)
-Copy `config.properties.example` to `config.properties`. It is git-ignored; never commit it.
+<p align="center">
+  <img src="docs/images/home.jpg" width="100%" alt="SnapLauncher home screen: a full-bleed hero above a shelf of five large app tiles">
+</p>
 
-| Key | What it enables |
+<br>
+
+## Less clutter. More television.
+
+Most TV launchers are a wall of recommendations. SnapLauncher is the opposite: five apps you actually use, one beautiful banner, and nothing else in the way. Every movement is a spring, every press lands instantly, and **Back never throws you out of Home.**
+
+<br>
+
+## A hero that follows you
+
+Move across the shelf and the banner changes with the app. Netflix, Prime Video and Apple TV show what is trending, Plex can show your own library, and each one slides through a quiet carousel.
+
+<p align="center">
+  <img src="docs/images/hero-prime.jpg" width="100%" alt="The hero banner showing a trending Prime Video title">
+</p>
+
+<br>
+
+## Everything else, in one scroll
+
+Scroll down and the hero rises out of view while the rest of your apps glide up beneath it, six to a row, perfectly aligned with the shelf. Anything you install shows up first with a **NEW** badge.
+
+<p align="center">
+  <img src="docs/images/grid.jpg" width="100%" alt="A grid of apps, six to a row">
+</p>
+
+<br>
+
+## Control Center
+
+Everything you reach for, one button away. Network, sound, storage, all settings and the Play Store live in a single glass panel at the top right, laid out like the tvOS Control Center.
+
+<p align="center">
+  <img src="docs/images/control-center.jpg" width="100%" alt="The Control Center panel open over the home screen">
+</p>
+
+<br>
+
+## Yours to arrange
+
+Hold **OK** on any app. A menu opens right beside it so you can move it, pin it to the shelf, remove it, see its info or uninstall it. Focus always returns to the app you were editing.
+
+<p align="center">
+  <img src="docs/images/context-menu.jpg" width="100%" alt="A context menu anchored next to an app tile">
+</p>
+
+<br>
+
+## At a glance
+
+| | |
 |---|---|
-| `tmdb.key` | "Trending on ..." heroes for Netflix, Prime Video, Apple TV and similar. Free key from https://www.themoviedb.org/settings/api. Without it those apps get a plain branded hero. |
-| `plex.url` | A Plex hero (Continue Watching / Recently Added) from your own server, e.g. `http://192.168.1.20:32400`. Needs "allow LAN access without a token" on the server. Leave blank to skip. |
+| **Top shelf** | Five large, customisable blocks in the lower third |
+| **App grid** | Six per row, one continuous scroll, NEW badges for 48 hours |
+| **Heroes** | Per-app banners with a carousel, from TMDB or your own Plex server |
+| **Control Center** | tvOS-style grid for quick settings and notifications |
+| **Navigation** | Back stays on Home. OK launches. Hold OK or Menu edits |
+| **Motion** | Spring physics throughout, with one soft glide between shelf and grid |
+| **Icons** | [Lucide](https://lucide.dev), drawn as native vectors |
+| **Safe by default** | Hero content limited to G, PG, TV-Y, TV-G and TV-PG |
 
-These values are compiled into the APK, so **do not share APKs you build with real values.**
+<br>
 
-## Build and install
+## Safe for the living room
+
+Hero artwork is held to a family-friendly standard. Titles must carry an explicit **G, PG, TV-Y, TV-G or TV-PG** rating; apps that publish no rating are shown only when TMDB confirms one, and anything unrated, mature or uncertain is simply hidden. The cap lives in one line (`SAFE_RATINGS`) if you want to change it.
+
+<br>
+
+## Get started
+
+**1. Build**
+
 ```bash
+git clone https://github.com/<you>/snaplauncher.git
+cd snaplauncher
 ./gradlew :app:assembleDebug
-adb connect <tv-ip>:5555        # enable Developer options > Network debugging on the TV first
+```
+
+**2. Install**
+
+Turn on *Developer options → Network debugging* on your TV, then:
+
+```bash
+adb connect <tv-ip>:5555
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 ```
 
-## Make it your Home screen
-Android TV prefers the system launcher, so the reliable way is to disable it for your user (reversible):
+**3. Make it Home**
+
+Android TV prefers the system launcher, so the reliable way is to turn it off for your user. This is fully reversible.
+
 ```bash
 adb shell pm disable-user --user 0 com.google.android.tvlauncher
-# undo:
+# to undo:
 adb shell pm enable com.google.android.tvlauncher
 ```
-Always keep a way back in (ADB access) before disabling the stock launcher.
 
-## Known limitations
-- Apps' own home-screen rows can only be read by system-privileged launchers; where an app does not publish one, SnapLauncher uses TMDB or a plain hero instead.
-- Android's TV provider gives no ratings for app-published rows, hence the TMDB check described above.
-- The Shield draws its UI at 1080p and upscales it; this cannot be changed without root.
+> Keep ADB access working before you disable the stock launcher.
 
-## License
-MIT. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for third-party credits (Lucide icons, TMDB).
+<br>
+
+<details>
+<summary><strong>Configuration</strong> (optional)</summary>
+
+<br>
+
+Copy `config.properties.example` to `config.properties`. The file is git-ignored; never commit it.
+
+| Key | What it does |
+|---|---|
+| `tmdb.key` | Turns on "Trending on …" heroes for Netflix, Prime Video, Apple TV and similar. Free key at [themoviedb.org](https://www.themoviedb.org/settings/api). |
+| `plex.url` | Adds a Plex hero (Continue Watching, Recently Added) from your own server, for example `http://192.168.1.20:32400`. Requires LAN access without a token. |
+| `only.packages` | Comma-separated package names. When set, only those apps appear. Handy for clean screenshots. |
+
+Values are compiled into the APK, so **do not share builds that contain real values.**
+
+</details>
+
+<details>
+<summary><strong>Under the hood</strong></summary>
+
+<br>
+
+- Kotlin and Jetpack Compose, with no AndroidX TV or Material dependency
+- One activity, one file of UI, spring animations throughout
+- Remote handling is explicit: OK is swallowed on key-down and acted on at key-up, because some Android TV builds drop focus between the two
+- Returning Home stops a video an app left playing in the background (`STOP_VIDEO_ON_HOME`)
+- Developed on an NVIDIA SHIELD TV Pro (2019) running Android 11
+
+</details>
+
+<details>
+<summary><strong>Known limitations</strong></summary>
+
+<br>
+
+- An app's own home-screen rows can only be read by system-privileged launchers, so SnapLauncher falls back to TMDB or a plain hero.
+- Android's TV provider carries no ratings, which is why the TMDB check exists.
+- The SHIELD draws its interface at 1080p and upscales it. That cannot be changed without root.
+
+</details>
+
+<br>
+
+## Credits
+
+Icons by [Lucide](https://lucide.dev) (ISC). Artwork and titles in the optional heroes come from [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB. Full notices in [NOTICE.md](NOTICE.md).
+
+<sub>SnapLauncher is an independent project and is not affiliated with or endorsed by Apple, Netflix, Plex, Amazon, Google or NVIDIA. All product names and logos are trademarks of their respective owners. Screenshots show apps and artwork running on the author's device for demonstration.</sub>
+
+<br>
+
+<p align="center"><sub>Released under the <a href="LICENSE">MIT License</a>.</sub></p>

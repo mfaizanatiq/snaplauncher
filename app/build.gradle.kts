@@ -16,10 +16,13 @@ android {
         versionName = "1.1"
         // Private values come from config.properties (git-ignored); see config.properties.example.
         val cfg = Properties().apply {
-            rootProject.file("config.properties").takeIf { it.exists() }?.reader()?.use { load(it) }
+            // -PconfigFile=/path/to/other.properties swaps the file (used to build clean README screenshots).
+            val name = providers.gradleProperty("configFile").getOrElse("config.properties")
+            rootProject.file(name).takeIf { it.exists() }?.reader()?.use { load(it) }
         }
         buildConfigField("String", "TMDB_KEY", "\"${cfg.getProperty("tmdb.key", "").trim()}\"")
         buildConfigField("String", "PLEX_URL", "\"${cfg.getProperty("plex.url", "").trim().trimEnd('/')}\"")
+        buildConfigField("String", "ONLY_PACKAGES", "\"${cfg.getProperty("only.packages", "").replace("\\s".toRegex(), "")}\"")
     }
     buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
