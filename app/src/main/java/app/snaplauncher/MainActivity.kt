@@ -740,8 +740,16 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         // Pinned top bar: fades a scrim in once the page has scrolled so it stays readable over the rows.
         val pastHero by remember { derivedStateOf { colState.firstVisibleItemIndex > 0 } }
         val scrolled by animateFloatAsState(if (pastHero) 1f else 0f, tween(200), label = "topscrim")
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(h * 0.16f).graphicsLayer { alpha = 0.55f + 0.45f * scrolled }
-            .background(Brush.verticalGradient(0f to Bg, 0.7f to Bg.copy(alpha = 0.85f), 1f to Color.Transparent)))
+        // Over the hero: a tall, very soft shade (eased, no visible edge) just enough to keep the buttons legible.
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(h * 0.34f).graphicsLayer { alpha = 1f - scrolled }
+            .background(Brush.verticalGradient(
+                0f to Color.Black.copy(alpha = 0.34f), 0.2f to Color.Black.copy(alpha = 0.27f), 0.4f to Color.Black.copy(alpha = 0.17f),
+                0.6f to Color.Black.copy(alpha = 0.08f), 0.8f to Color.Black.copy(alpha = 0.025f), 1f to Color.Transparent)))
+        // Over the grid: fades rows out gently beneath the buttons instead of cutting them off.
+        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(h * 0.24f).graphicsLayer { alpha = scrolled }
+            .background(Brush.verticalGradient(
+                0f to Bg, 0.25f to Bg.copy(alpha = 0.88f), 0.5f to Bg.copy(alpha = 0.55f),
+                0.75f to Bg.copy(alpha = 0.2f), 1f to Color.Transparent)))
         Row(Modifier.align(Alignment.TopEnd).padding(top = h * 0.04f, end = w * 0.05f),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(w * 0.012f)) {
             Clock(w)
