@@ -299,6 +299,26 @@ private fun requestProgramInit(ctx: Context) {
 }
 
 /** Keys the launcher uses at runtime: set from Launcher Settings (saved on the device), else the build-time values. */
+/**
+ * Design tokens. Every size is a fraction of the screen width (w), so the launcher looks identical at 1080p and 4K.
+ * Type scale (about px at 1920 wide): Caption 18, Footnote 21, Body 25, Headline 28, Title 31, Display 77.
+ * Corners: cards/modals RCard, control tiles RControl, text fields RField; buttons and rows are full pills.
+ * Spacing ladder: S1 5, S2 10, S3 14, S4 19, S5 29, S6 38.
+ */
+private object Ds {
+    const val Caption = 0.0095f; const val Footnote = 0.0108f; const val Body = 0.0128f
+    const val Headline = 0.0145f; const val Title = 0.016f; const val Display = 0.040f
+    const val RCard = 0.016f; const val RControl = 0.014f; const val RField = 0.008f
+    const val S1 = 0.0025f; const val S2 = 0.005f; const val S3 = 0.0075f; const val S4 = 0.010f; const val S5 = 0.015f; const val S6 = 0.020f
+    val Surface = Color(0xFF1C1C1E)
+    val Hairline = Color.White.copy(alpha = 0.12f)
+    val Scrim = Color.Black.copy(alpha = 0.45f)
+    val TextMuted = Color.White.copy(alpha = 0.6f)
+    val TextFaint = Color.White.copy(alpha = 0.45f)
+}
+private fun Dp.ty(f: Float) = (value * f).sp      // type size from the scale
+private fun Dp.u(f: Float): Dp = this * f           // length from the scale
+
 private object Cfg {
     @Volatile var tmdbKey: String = BuildConfig.TMDB_KEY
     @Volatile var plexUrl: String = BuildConfig.PLEX_URL
@@ -644,11 +664,16 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
     }
     var heroGrace by remember { mutableStateOf(false) }       // give real heroes a moment to load before showing the default
     LaunchedEffect(apps) { if (apps != null) { delay(3500); heroGrace = true } }
+    // Built once per app (not per recomposition): a new object every frame would restart the hero crossfade and flicker.
+    val fallback = remember(focused?.pkg, defaultArt.size) {
+        focused?.takeIf { defaultArt.isNotEmpty() }?.let { f ->
+            listOf(HeroItem("", f.label, "", defaultArt[(f.pkg.hashCode() and 0x7fffffff) % defaultArt.size], true, f.accent, null))
+        }.orEmpty()
+    }
     val items = focused?.let { f ->
         heroes[f.pkg] ?: run {
             val expects = (f.pkg in TMDB_PROVIDERS && Cfg.tmdbKey.isNotBlank()) || (f.pkg == PLEX_PKG && Cfg.plexUrl.isNotBlank())
-            if (defaultArt.isEmpty() || (expects && !heroGrace)) null
-            else listOf(HeroItem("", f.label, "", defaultArt[(f.pkg.hashCode() and 0x7fffffff) % defaultArt.size], true, f.accent, null))
+            if (fallback.isEmpty() || (expects && !heroGrace)) null else fallback
         }
     }.orEmpty()
     var heroIndex by remember { mutableIntStateOf(0) }
@@ -770,17 +795,17 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
                                     val eyebrow = hero?.tag ?: ""
                                     if (eyebrow.isNotEmpty()) {
                                         BasicText(eyebrow, style = TextStyle(color = Color.White.copy(alpha = 0.62f),
-                                            fontSize = (w.value * 0.0105f).sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp), maxLines = 1)
+                                            fontSize = w.ty(Ds.Footnote), fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp), maxLines = 1)
                                         Spacer(Modifier.height(h * 0.014f))
                                     }
                                     BasicText(hero?.title ?: fa?.label ?: "", style = TextStyle(color = Color.White,
-                                        fontSize = (w.value * 0.040f).sp, lineHeight = (w.value * 0.045f).sp, fontWeight = FontWeight.Bold),
+                                        fontSize = w.ty(Ds.Display), lineHeight = (w.value * 0.045f).sp, fontWeight = FontWeight.Bold),
                                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                                     val meta = hero?.subtitle ?: ""
                                     if (meta.isNotEmpty()) {
                                         Spacer(Modifier.height(h * 0.012f))
                                         BasicText(meta, style = TextStyle(color = Color.White.copy(alpha = 0.78f),
-                                            fontSize = (w.value * 0.0145f).sp, fontWeight = FontWeight.Medium),
+                                            fontSize = w.ty(Ds.Headline), fontWeight = FontWeight.Medium),
                                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
@@ -841,11 +866,11 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         }
 
         if (movingPkg != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = h * 0.06f)
-            .clip(RoundedCornerShape(50)).background(Color(0xFF1C1C1E).copy(alpha = 0.92f))
+            .clip(RoundedCornerShape(50)).background(Ds.Surface.copy(alpha = 0.92f))
             .border(w * 0.0005f, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
             .padding(horizontal = w * 0.02f, vertical = w * 0.008f)) {
             BasicText("←  →  Move        OK  Drop        Back  Cancel", style = TextStyle(color = Color.White,
-                fontSize = (w.value * 0.0125f).sp, fontWeight = FontWeight.Medium))
+                fontSize = w.ty(Ds.Body), fontWeight = FontWeight.Medium))
         }
 
         val a = apps
@@ -859,14 +884,14 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
             }) }
         }, w, h, panelFirst)
 
-        if (showSettings) {
+        if (showSettings && editField == null) {
             fun mask(v: String) = if (v.isBlank()) "Not set" else if (v.length <= 8) "Set" else "••••" + v.takeLast(4)
             Panel("Launcher Settings", listOf(
                 PanelItem("TMDB key  ·  ${mask(Cfg.tmdbKey)}", Lucide.Sparkles) { editField = "tmdb_key" },
                 PanelItem("Plex server  ·  ${Cfg.plexUrl.ifBlank { "Not set" }}", Lucide.HardDrive) { editField = "plex_url" },
                 PanelItem("Reset Top Shelf", Lucide.ArrowLeftRight) { setShelf(FAVORITES.take(SHELF_SIZE)); showSettings = false },
                 PanelItem("Close", Lucide.X) { showSettings = false },
-            ), Alignment.TopStart, w, h, panelFirst, panelWidth = 0.34f)
+            ), Alignment.Center, w, h, panelFirst, panelWidth = 0.34f)
         }
         editField?.let { field ->
             TextEntry(
@@ -874,6 +899,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
                 hint = if (field == "tmdb_key") "Paste your key from themoviedb.org. Leave empty to turn artwork heroes off."
                        else "For example 192.168.1.20:32400. Leave empty to turn Plex off.",
                 initial = if (field == "tmdb_key") Cfg.tmdbKey else Cfg.plexUrl, w = w, h = h,
+                onCancel = { editField = null },
                 onDone = { v ->
                     Cfg.save(ctx, field, v); editField = null
                     ratingCache.clear(); heroes.clear(); cfgVersion++
@@ -949,16 +975,16 @@ private fun GlyphButton(icon: ImageVector, w: Dp, enabled: Boolean, onDown: () -
 /** tvOS Control Center style: a glass card holding a grid of rounded square tiles, icon over label. */
 @Composable
 private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, firstReq: FocusRequester) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
-        val shape = RoundedCornerShape(w * 0.02f)
+    Box(Modifier.fillMaxSize().background(Ds.Scrim)) {
+        val shape = RoundedCornerShape(w.u(Ds.RCard))
         val tile = w * 0.092f
         val gap = w * 0.0075f
         Column(Modifier.align(Alignment.TopEnd).padding(top = h * 0.13f, end = w * 0.05f)
-            .clip(shape).background(Color(0xFF1C1C1E)).border(w * 0.0005f, Color.White.copy(alpha = 0.12f), shape)
+            .clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape)
             .padding(horizontal = w * 0.012f, vertical = w * 0.011f),
             verticalArrangement = Arrangement.spacedBy(gap)) {
             BasicText(title.uppercase(), Modifier.padding(start = w * 0.002f, bottom = w * 0.002f), style = TextStyle(
-                color = Color.White.copy(alpha = 0.5f), fontSize = (w.value * 0.0095f).sp, fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = 0.5f), fontSize = w.ty(Ds.Caption), fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.5.sp), maxLines = 1)
             items.chunked(3).forEachIndexed { r, rowItems ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
@@ -967,14 +993,14 @@ private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, first
                         val sc by animateFloatAsState(if (f) 1.06f else 1f, Snap, label = "gp")
                         val tint = if (f) Color.Black else Color.White
                         Column(Modifier.size(tile).graphicsLayer { scaleX = sc; scaleY = sc }
-                            .clip(RoundedCornerShape(w * 0.014f))
+                            .clip(RoundedCornerShape(w.u(Ds.RControl)))
                             .background(if (f) Color(0xF5FFFFFF) else Color.White.copy(alpha = 0.09f))
                             .then(if (r == 0 && c == 0) Modifier.focusRequester(firstReq) else Modifier)
                             .onFocusChanged { f = it.isFocused }.okClick(e.onPick),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                             LIcon(e.icon, tint, w * 0.0245f)
                             Spacer(Modifier.height(w * 0.0065f))
-                            BasicText(e.label, style = TextStyle(color = tint, fontSize = (w.value * 0.0108f).sp,
+                            BasicText(e.label, style = TextStyle(color = tint, fontSize = w.ty(Ds.Footnote),
                                 fontWeight = FontWeight.Medium), maxLines = 1)
                         }
                     }
@@ -986,11 +1012,14 @@ private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, first
 
 @Composable
 private fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp, h: Dp, firstReq: FocusRequester, anchor: Rect? = null, panelWidth: Float = 0.25f) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
-        val shape = RoundedCornerShape(w * 0.016f)
+    Box(Modifier.fillMaxSize().background(Ds.Scrim)) {
+        val shape = RoundedCornerShape(w.u(Ds.RCard))
         // With an anchor the menu sits beside the tile it belongs to (right side, flipping left near the edge) and is
         // clamped on screen; without one it is a fixed top corner.
-        val place = if (anchor == null) Modifier.align(align).padding(top = h * 0.12f, start = w * 0.05f, end = w * 0.05f)
+        val place = if (anchor == null) {
+            if (align == Alignment.Center) Modifier.align(Alignment.Center)
+            else Modifier.align(align).padding(top = h * 0.12f, start = w * 0.05f, end = w * 0.05f)
+        }
         else Modifier.layout { m, c ->
             val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
             val gap = (w * 0.012f).roundToPx(); val edge = (w * 0.02f).roundToPx()
@@ -1001,26 +1030,26 @@ private fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp
             layout(c.maxWidth, c.maxHeight) { p.place(x, y) }
         }
         Column(place.width(w * panelWidth)
-            .clip(shape).background(Color(0xFF1C1C1E)).border(w * 0.0005f, Color.White.copy(alpha = 0.12f), shape)
+            .clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape)
             .padding(w * 0.007f),
             verticalArrangement = Arrangement.spacedBy(w * 0.0025f)) {
             BasicText(title.uppercase(), Modifier.padding(start = w * 0.009f, top = w * 0.006f, bottom = w * 0.004f), style = TextStyle(
-                color = Color.White.copy(alpha = 0.5f), fontSize = (w.value * 0.0095f).sp, fontWeight = FontWeight.SemiBold,
+                color = Color.White.copy(alpha = 0.5f), fontSize = w.ty(Ds.Caption), fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.5.sp), maxLines = 1)
             items.forEachIndexed { i, e ->
                 var f by remember { mutableStateOf(false) }
                 val s by animateFloatAsState(if (f) 1.025f else 1f, Snap, label = "pr")
                 Row(Modifier.fillMaxWidth().graphicsLayer { scaleX = s; scaleY = s }
-                    .clip(RoundedCornerShape(w * 0.011f))
-                    .background(if (f) Color(0xF2FFFFFF) else Color.Transparent)
+                    .clip(RoundedCornerShape(50))
+                    .background(if (f) Color.White else Color.Transparent)
                     .then(if (i == 0) Modifier.focusRequester(firstReq) else Modifier)
                     .onFocusChanged { f = it.isFocused }.okClick(e.onPick)
-                    .padding(horizontal = w * 0.007f, vertical = w * 0.0065f),
+                    .padding(horizontal = w.u(Ds.S4), vertical = w.u(Ds.S3 * 0.9f)),
                     verticalAlignment = Alignment.CenterVertically) {
                     LIcon(e.icon, if (f) Color.Black else Color.White, w * 0.0145f)
                     Spacer(Modifier.width(w * 0.0095f))
                     BasicText(e.label, style = TextStyle(color = if (f) Color.Black else Color.White,
-                        fontSize = (w.value * 0.0128f).sp, fontWeight = FontWeight.Medium), maxLines = 1)
+                        fontSize = w.ty(Ds.Body), fontWeight = FontWeight.Medium), maxLines = 1)
                 }
             }
         }
@@ -1029,29 +1058,60 @@ private fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp
 
 /** A single text box in a glass card. Enter / the keyboard's Done saves; Back (handled by the caller) cancels. */
 @Composable
-private fun TextEntry(title: String, hint: String, initial: String, w: Dp, h: Dp, onDone: (String) -> Unit) {
+private fun TextEntry(title: String, hint: String, initial: String, w: Dp, h: Dp, onCancel: () -> Unit, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
     val req = remember { FocusRequester() }
     val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { delay(150); runCatching { req.requestFocus() }; kb?.show() }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
-        val shape = RoundedCornerShape(w * 0.016f)
-        Column(Modifier.width(w * 0.5f).clip(shape).background(Color(0xFF1C1C1E)).border(w * 0.0005f, Color.White.copy(alpha = 0.12f), shape)
+    Box(Modifier.fillMaxSize().background(Ds.Scrim), contentAlignment = Alignment.TopCenter) {
+        val shape = RoundedCornerShape(w.u(Ds.RCard))
+        Column(Modifier.padding(top = h * 0.14f).width(w * 0.5f).clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape)
             .padding(w * 0.02f), verticalArrangement = Arrangement.spacedBy(w * 0.01f)) {
-            BasicText(title.uppercase(), style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = (w.value * 0.0095f).sp,
+            BasicText(title.uppercase(), style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = w.ty(Ds.Caption),
                 fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(w * 0.008f)).background(Color.White.copy(alpha = 0.1f))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(w.u(Ds.RField))).background(Color.White.copy(alpha = 0.1f))
                 .padding(horizontal = w * 0.012f, vertical = w * 0.009f)) {
                 androidx.compose.foundation.text.BasicTextField(
                     value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(req),
-                    textStyle = TextStyle(color = Color.White, fontSize = (w.value * 0.0145f).sp, fontWeight = FontWeight.Medium),
+                    textStyle = TextStyle(color = Color.White, fontSize = w.ty(Ds.Headline), fontWeight = FontWeight.Medium),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone(text.text) }),
                 )
             }
-            BasicText(hint, style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = (w.value * 0.0108f).sp))
-            BasicText("Enter saves  ·  Back cancels", style = TextStyle(color = Color.White.copy(alpha = 0.4f), fontSize = (w.value * 0.0095f).sp))
+            BasicText(hint, style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = w.ty(Ds.Footnote)))
+            Row(Modifier.padding(top = w.u(Ds.S2)), horizontalArrangement = Arrangement.spacedBy(w.u(Ds.S3))) {
+                PillButton("Cancel", w, primary = false, onClick = onCancel)
+                PillButton("Save", w, onClick = { onDone(text.text) })
+            }
+        }
+    }
+}
+
+/** The one button style: a full pill. Primary is solid white with dark text; secondary is glass and turns white on focus. */
+@Composable
+private fun PillButton(
+    label: String, w: Dp, modifier: Modifier = Modifier, primary: Boolean = true, icon: ImageVector? = null,
+    onFocus: (Boolean) -> Unit = {}, keys: Modifier = Modifier, onClick: () -> Unit,
+) {
+    var f by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (f) 1.08f else 1f, Snap, label = "pill")
+    val light = primary || f
+    val pill = RoundedCornerShape(50)
+    Box(modifier.graphicsLayer {
+            scaleX = sc; scaleY = sc
+        }
+        .clip(pill)
+        .background(if (light) Color.White else Color.White.copy(alpha = 0.18f))
+        .onFocusChanged { f = it.isFocused; onFocus(it.isFocused) }
+        .then(keys)
+        .okClick(onClick)
+        .padding(horizontal = w.u(Ds.S5 + Ds.S1), vertical = w.u(Ds.S3 * 0.9f)),
+        contentAlignment = Alignment.Center) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (icon != null) { LIcon(icon, if (light) Color.Black else Color.White, w.u(Ds.Body)); Spacer(Modifier.width(w.u(Ds.S2))) }
+            BasicText(label, style = TextStyle(color = if (light) Color.Black else Color.White,
+                fontSize = w.ty(Ds.Body), fontWeight = FontWeight.SemiBold), maxLines = 1)
         }
     }
 }
@@ -1061,37 +1121,20 @@ private fun HeroButton(
     modifier: Modifier, w: Dp, label: String, count: Int, index: Int,
     onFocus: (Boolean) -> Unit, onStep: (Int) -> Unit, onOpen: () -> Unit,
 ) {
-    var f by remember { mutableStateOf(false) }
-    val s by animateFloatAsState(if (f) 1.06f else 1f, Snap, label = "hb")
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.graphicsLayer { scaleX = s; scaleY = s }
-                .clip(RoundedCornerShape(50))
-                .background(if (f) Color.White else Color.White.copy(alpha = 0.18f))
-                .onFocusChanged { f = it.isFocused; onFocus(it.isFocused) }
-                .onPreviewKeyEvent { e ->
-                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                    when (e.nativeKeyEvent.keyCode) {
-                        AKeyEvent.KEYCODE_DPAD_RIGHT -> if (count > 1) { onStep(1); true } else false
-                        AKeyEvent.KEYCODE_DPAD_LEFT -> if (count > 1) { onStep(-1); true } else false
-                        else -> false
-                    }
-                }
-                .okClick(onOpen)
-                .padding(horizontal = w * 0.016f, vertical = w * 0.0065f)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                LIcon(Lucide.Play, if (f) Color.Black else Color.White, w * 0.0125f)
-                Spacer(Modifier.width(w * 0.0065f))
-                BasicText(label, style = TextStyle(color = if (f) Color.Black else Color.White,
-                    fontSize = (w.value * 0.0125f).sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
+        PillButton(label, w, icon = Lucide.Play, onFocus = onFocus, onClick = onOpen, keys = Modifier.onPreviewKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (e.nativeKeyEvent.keyCode) {
+                AKeyEvent.KEYCODE_DPAD_RIGHT -> if (count > 1) { onStep(1); true } else false
+                AKeyEvent.KEYCODE_DPAD_LEFT -> if (count > 1) { onStep(-1); true } else false
+                else -> false
             }
-        }
+        })
         if (count > 1) {
-            Spacer(Modifier.width(w * 0.02f))
-            Row(horizontalArrangement = Arrangement.spacedBy(w * 0.005f)) {
+            Spacer(Modifier.width(w.u(Ds.S6)))
+            Row(horizontalArrangement = Arrangement.spacedBy(w.u(Ds.S2))) {
                 repeat(count) { i ->
-                    Box(Modifier.size(w * 0.0055f).clip(CircleShape)
+                    Box(Modifier.size(w.u(0.0055f)).clip(CircleShape)
                         .background(Color.White.copy(alpha = if (i == index) 0.95f else 0.3f)))
                 }
             }
@@ -1105,7 +1148,7 @@ private fun Clock(w: Dp) {
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(10_000) } }
     val fmt = remember { SimpleDateFormat("h:mm", Locale.getDefault()) }
     BasicText(fmt.format(now), style = TextStyle(color = Color.White.copy(alpha = 0.85f),
-        fontSize = (w.value * 0.016f).sp, fontWeight = FontWeight.Medium))
+        fontSize = w.ty(Ds.Title), fontWeight = FontWeight.Medium))
 }
 
 @Composable
