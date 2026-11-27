@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,11 +57,11 @@ private fun iconFor(k: BtKind): ImageVector = when (k) {
     BtKind.Other -> Lucide.Bluetooth
 }
 
-/** One row of the modal: a full pill that turns white when focused. */
+/** One row of the card: a full pill that turns white when focused. Title on the left, one quiet detail on the right. */
 @Composable
 private fun DeviceRow(
-    icon: ImageVector, title: String, sub: String?, w: Dp, modifier: Modifier = Modifier, keys: Modifier = Modifier,
-    trailing: (@Composable (Boolean) -> Unit)? = null, onClick: () -> Unit,
+    icon: ImageVector, title: String, w: Dp, modifier: Modifier = Modifier, keys: Modifier = Modifier,
+    detail: String? = null, trailing: (@Composable (Boolean) -> Unit)? = null, onClick: () -> Unit,
 ) {
     var f by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(if (f) 1.02f else 1f, Snap, label = "devrow")
@@ -69,24 +70,32 @@ private fun DeviceRow(
         .background(if (f) Color.White else Color.Transparent)
         .onFocusChanged { f = it.isFocused }
         .then(keys).okClick(onClick)
-        .padding(horizontal = w.u(Ds.S4), vertical = w.u(Ds.S3)),
+        .padding(horizontal = w.u(Ds.S5), vertical = w.u(Ds.S4)),
         verticalAlignment = Alignment.CenterVertically) {
-        LIcon(icon, if (f) Color.Black else Color.White, w.u(0.0155f))
+        LIcon(icon, if (f) Color.Black else Color.White, w.u(0.0185f))
         Spacer(Modifier.width(w.u(Ds.S4)))
-        Column(Modifier.weight(1f)) {
-            BasicText(title, style = TextStyle(color = if (f) Color.Black else Color.White, fontSize = w.ty(Ds.Body), fontWeight = FontWeight.Medium),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) BasicText(sub, style = TextStyle(color = if (f) Color.Black.copy(alpha = 0.6f) else Ds.TextMuted, fontSize = w.ty(Ds.Caption)),
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        BasicText(title, Modifier.weight(1f), style = TextStyle(color = if (f) Color.Black else Color.White, fontSize = w.ty(Ds.Body), fontWeight = FontWeight.Medium),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (detail != null) BasicText(detail, Modifier.padding(start = w.u(Ds.S4)), style = TextStyle(
+            color = if (f) Color.Black.copy(alpha = 0.55f) else Ds.TextMuted, fontSize = w.ty(Ds.Footnote)), maxLines = 1)
         trailing?.invoke(f)
     }
 }
 
+/** An iOS-style switch. Green when on; the whole control lifts when focused. */
 @Composable
-private fun SectionLabel(text: String, w: Dp) =
-    BasicText(text.uppercase(), Modifier.padding(start = w.u(Ds.S4), top = w.u(Ds.S4), bottom = w.u(Ds.S1)), style = TextStyle(
-        color = Ds.TextFaint, fontSize = w.ty(Ds.Caption), fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp), maxLines = 1)
+private fun BtSwitch(on: Boolean, w: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (f) 1.1f else 1f, Snap, label = "sw")
+    val pos by animateFloatAsState(if (on) 1f else 0f, Snap, label = "swpos")
+    val tw = w.u(0.04f); val th = w.u(0.0235f); val pad = w.u(0.0024f); val knob = th - pad * 2
+    Box(modifier.graphicsLayer { scaleX = sc; scaleY = sc }.width(tw).height(th).clip(CircleShape)
+        .background(if (on) Color(0xFF30D158) else Color.White.copy(alpha = 0.22f))
+        .then(if (f) Modifier.border(w.u(0.0016f), Color.White, CircleShape) else Modifier)
+        .onFocusChanged { f = it.isFocused }.okClick(onClick)) {
+        Box(Modifier.padding(start = pad + (tw - knob - pad * 2) * pos, top = pad).size(knob).clip(CircleShape).background(Color.White))
+    }
+}
 
 private fun category(d: BtDev) = when (d.kind) {
     BtKind.Audio -> "Headphones"; BtKind.Speaker -> "Speakers"; BtKind.Input, BtKind.Keyboard -> "Controllers"
@@ -122,6 +131,7 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
     val hasPerm = remember(permTick) { bt.hasPermissions() }
     var sheet by remember { mutableStateOf<BtDev?>(null) }
     var outputSheet by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf<BtDev?>(null) }        // unpair is destructive, so it asks first
     val sheetFirst = remember { FocusRequester() }
     val rowReq = remember { HashMap<String, FocusRequester>() }
     fun reqFor(k: String) = rowReq.getOrPut(k) { FocusRequester() }
@@ -132,8 +142,8 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
     if (filter !in filters) filter = "All"
     val shown = bt.paired.filter { filter == "All" || (filter == "Connected" && it.connected) || category(it) == filter }
         .sortedWith(compareByDescending<BtDev> { it.connected }.thenBy { categoryOrder.indexOf(category(it)) }.thenBy { it.name.lowercase() })
-    val sheetOpen = sheet != null || outputSheet
-    BackHandler(enabled = sheetOpen) { sheet = null; outputSheet = false }
+    val sheetOpen = sheet != null || outputSheet || confirm != null
+    BackHandler(enabled = sheetOpen) { sheet = null; outputSheet = false; confirm = null }
     LaunchedEffect(sheetOpen) {
         if (sheetOpen) { delay(80); repeat(8) { if (runCatching { sheetFirst.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
         else { delay(80); runCatching { reqFor(lastKey).requestFocus() } }
@@ -141,20 +151,19 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
 
     Box(Modifier.fillMaxSize().background(Ds.Scrim)) {
         val shape = RoundedCornerShape(w.u(Ds.RCard))
-        Column(Modifier.align(Alignment.TopEnd).padding(top = h * 0.13f, end = w * 0.05f).width(w * 0.36f)
-            .clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape).padding(w.u(Ds.S3))) {
-            BasicText("SETTINGS  ›  BLUETOOTH & SOUND", Modifier.padding(start = w.u(Ds.S4), top = w.u(Ds.S2), bottom = w.u(Ds.S1)), style = TextStyle(
-                color = Color.White.copy(alpha = 0.5f), fontSize = w.ty(Ds.Caption), fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp))
-            LazyColumn(Modifier.heightIn(max = h * 0.66f), verticalArrangement = Arrangement.spacedBy(w.u(Ds.S1))) {
+        Column(Modifier.align(Alignment.TopEnd).padding(top = h * 0.13f, end = w * 0.05f).width(w * 0.40f)
+            .clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape).padding(w.u(Ds.S4))) {
+            Row(Modifier.fillMaxWidth().padding(start = w.u(Ds.S5), end = w.u(Ds.S4), top = w.u(Ds.S3), bottom = w.u(Ds.S3)),
+                verticalAlignment = Alignment.CenterVertically) {
+                BasicText("Bluetooth", Modifier.weight(1f), style = TextStyle(color = Color.White, fontSize = w.ty(Ds.Title), fontWeight = FontWeight.Bold))
+                BtSwitch(bt.on, w, Modifier.focusRequester(reqFor("toggle")).onFocusChanged { if (it.isFocused) lastKey = "toggle" }) { bt.toggle() }
+            }
+            LazyColumn(Modifier.heightIn(max = h * 0.64f), verticalArrangement = Arrangement.spacedBy(w.u(Ds.S1))) {
                 item {
-                    SectionLabel("Sound", w)
-                }
-                item {
-                    val out = bt.audioOut()
                     // Volume: Left / Right change it, OK mutes.
                     DeviceRow(
                         if (audio.muted || audio.volume == 0) Lucide.VolumeX else if (audio.volume * 2 < audio.max) Lucide.Volume1 else Lucide.Volume2,
-                        "Volume", if (audio.muted) "Muted. Press OK to unmute" else "Left and Right to change, OK to mute", w,
+                        "Volume", w,
                         modifier = Modifier.focusRequester(firstReq).onFocusChanged { if (it.isFocused) lastKey = "volume" },
                         keys = Modifier.onPreviewKeyEvent { e ->
                             val k = e.nativeKeyEvent.keyCode
@@ -169,32 +178,27 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
                             } else false
                         },
                         trailing = { f ->
-                            val track = if (f) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.2f)
-                            Box(Modifier.width(w.u(0.085f)).height(w.u(0.0045f)).clip(CircleShape).background(track)) {
-                                Box(Modifier.fillMaxSize().padding(end = w.u(0.085f) * (1f - (if (audio.muted) 0 else audio.volume).toFloat() / audio.max))
-                                    .clip(CircleShape).background(if (f) Color.Black else Color.White))
+                            val level = (if (audio.muted) 0 else audio.volume).toFloat() / audio.max
+                            val barW = w.u(0.11f)
+                            Box(Modifier.width(barW).height(w.u(0.006f)).clip(CircleShape).background(if (f) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.2f))) {
+                                Box(Modifier.fillMaxSize().padding(end = barW * (1f - level)).clip(CircleShape).background(if (f) Color.Black else Color.White))
                             }
-                            Spacer(Modifier.width(w.u(Ds.S3)))
-                            BasicText("${if (audio.muted) 0 else audio.volume}", style = TextStyle(color = if (f) Color.Black else Color.White,
-                                fontSize = w.ty(Ds.Body), fontWeight = FontWeight.SemiBold))
                         },
                         onClick = { audio.toggleMute() })
-                    Spacer(Modifier.height(w.u(Ds.S1)))
-                    DeviceRow(if (out != null) iconFor(out.kind) else Lucide.Tv, "Sound output", out?.name ?: "TV (HDMI)", w,
-                        modifier = Modifier.focusRequester(reqFor("output")).onFocusChanged { if (it.isFocused) lastKey = "output" },
-                        onClick = { outputSheet = true })
                 }
-                item { SectionLabel("Bluetooth", w) }
                 item {
-                    DeviceRow(if (bt.on) Lucide.BluetoothConnected else Lucide.Bluetooth, "Bluetooth", if (bt.on) "On" else "Off. Press OK to turn on", w,
-                        modifier = Modifier.focusRequester(reqFor("toggle")).onFocusChanged { if (it.isFocused) lastKey = "toggle" },
-                        onClick = { bt.toggle() })
+                    val out = bt.audioOut()
+                    DeviceRow(if (out != null) iconFor(out.kind) else Lucide.Tv, "Output", w,
+                        modifier = Modifier.focusRequester(reqFor("output")).onFocusChanged { if (it.isFocused) lastKey = "output" },
+                        detail = out?.name ?: "TV", onClick = { outputSheet = true })
                 }
-                if (bt.on) {
-                    item { SectionLabel("My devices", w) }
+                if (!bt.on) item {
+                    BasicText("Bluetooth is off", Modifier.padding(horizontal = w.u(Ds.S5), vertical = w.u(Ds.S4)),
+                        style = TextStyle(color = Ds.TextMuted, fontSize = w.ty(Ds.Body)))
+                } else {
                     if (bt.paired.size > 1) item {
                         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(w.u(Ds.S2)),
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = w.u(Ds.S3), vertical = w.u(Ds.S2))) {
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = w.u(Ds.S4), vertical = w.u(Ds.S3))) {
                             items(filters, key = { it }) { fl ->
                                 val n = when (fl) { "All" -> bt.paired.size; "Connected" -> bt.paired.count { it.connected }; else -> bt.paired.count { category(it) == fl } }
                                 FilterPill(fl, n, fl == filter, w) { filter = fl }
@@ -202,31 +206,30 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
                         }
                     }
                     if (bt.paired.isEmpty()) item {
-                        BasicText("Nothing paired yet", Modifier.padding(start = w.u(Ds.S4), bottom = w.u(Ds.S2)),
-                            style = TextStyle(color = Ds.TextMuted, fontSize = w.ty(Ds.Footnote)))
+                        BasicText("Nothing paired yet", Modifier.padding(horizontal = w.u(Ds.S5), vertical = w.u(Ds.S3)),
+                            style = TextStyle(color = Ds.TextMuted, fontSize = w.ty(Ds.Body)))
                     }
                     items(shown, key = { "p" + it.addr }) { d ->
-                        DeviceRow(iconFor(d.kind), d.name, if (d.pairing) "Pairing…" else if (d.connected) "Connected" else "Paired", w,
+                        DeviceRow(iconFor(d.kind), d.name, w,
                             modifier = Modifier.focusRequester(reqFor(d.addr)).onFocusChanged { if (it.isFocused) lastKey = d.addr },
-                            trailing = if (d.connected) { f -> LIcon(Lucide.Check, if (f) Color.Black else Color.White, w.u(0.0125f)) } else null,
+                            detail = if (d.pairing) "Pairing…" else if (d.connected) "Connected" else null,
                             onClick = { sheet = d })
                     }
-                    item { SectionLabel("Nearby", w) }
                     item {
                         DeviceRow(if (bt.scanning) Lucide.BluetoothSearching else Lucide.RefreshCw,
-                            if (bt.scanning) "Scanning…" else "Scan for new devices",
-                            if (!hasPerm) "Allow nearby device access first" else if (bt.scanning) "Put your device in pairing mode. OK to stop" else "Put your device in pairing mode first", w,
+                            if (bt.scanning) "Scanning…" else "Scan for devices", w,
                             modifier = Modifier.focusRequester(reqFor("scan")).onFocusChanged { if (it.isFocused) lastKey = "scan" },
+                            detail = if (!hasPerm) "Allow access" else null,
                             onClick = { if (hasPerm) bt.scan() else askPerm() })
                     }
                     items(bt.nearby, key = { "n" + it.addr }) { d ->
-                        DeviceRow(iconFor(d.kind), d.name, if (d.pairing) "Pairing…" else "Press OK to pair", w,
+                        DeviceRow(iconFor(d.kind), d.name, w,
                             modifier = Modifier.focusRequester(reqFor(d.addr)).onFocusChanged { if (it.isFocused) lastKey = d.addr },
-                            onClick = { bt.pair(d) })
+                            detail = if (d.pairing) "Pairing…" else "Pair", onClick = { bt.pair(d) })
                     }
                 }
                 bt.note?.let { n -> item {
-                    BasicText(n, Modifier.padding(horizontal = w.u(Ds.S4), vertical = w.u(Ds.S3)), style = TextStyle(color = Ds.TextMuted, fontSize = w.ty(Ds.Footnote)))
+                    BasicText(n, Modifier.padding(horizontal = w.u(Ds.S5), vertical = w.u(Ds.S3)), style = TextStyle(color = Ds.TextMuted, fontSize = w.ty(Ds.Footnote)))
                 } }
             }
         }
@@ -235,9 +238,16 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
             Panel(d.name, buildList {
                 if (d.connected) add(PanelItem("Disconnect", Lucide.Unlink) { bt.disconnect(d); sheet = null })
                 else add(PanelItem("Connect", Lucide.Bluetooth) { bt.connect(d); sheet = null })
-                add(PanelItem("Unpair", Lucide.Trash2) { bt.unpair(d); sheet = null })
+                add(PanelItem("Unpair", Lucide.Trash2) { confirm = d; sheet = null })
                 add(PanelItem("Cancel", Lucide.X) { sheet = null })
             }, Alignment.Center, w, h, sheetFirst, panelWidth = 0.26f)
+        }
+        confirm?.let { d ->
+            // Cancel comes first so it holds focus: a stray OK can never remove a device.
+            Panel("Unpair ${d.name}?", listOf(
+                PanelItem("Cancel", Lucide.X) { confirm = null },
+                PanelItem("Unpair", Lucide.Trash2, "You will need to pair it again") { bt.unpair(d); confirm = null },
+            ), Alignment.Center, w, h, sheetFirst, panelWidth = 0.36f)
         }
         if (outputSheet) {
             val audioDevs = bt.paired.filter { it.kind == BtKind.Audio || it.kind == BtKind.Speaker }

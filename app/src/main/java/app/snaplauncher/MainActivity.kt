@@ -303,13 +303,13 @@ private fun requestProgramInit(ctx: Context) {
 /** Keys the launcher uses at runtime: set from Launcher Settings (saved on the device), else the build-time values. */
 /**
  * Design tokens. Every size is a fraction of the screen width (w), so the launcher looks identical at 1080p and 4K.
- * Type scale (about px at 1920 wide): Caption 18, Footnote 21, Body 25, Headline 28, Title 31, Display 77.
+ * Type scale (about px at 1920 wide): Caption 23, Footnote 26, Body 30, Headline 36, Title 45, Display 77.
  * Corners: cards/modals RCard, control tiles RControl, text fields RField; buttons and rows are full pills.
  * Spacing ladder: S1 5, S2 10, S3 14, S4 19, S5 29, S6 38.
  */
 internal object Ds {
-    const val Caption = 0.0095f; const val Footnote = 0.0108f; const val Body = 0.0128f
-    const val Headline = 0.0145f; const val Title = 0.016f; const val Display = 0.040f
+    const val Caption = 0.0120f; const val Footnote = 0.0135f; const val Body = 0.0158f
+    const val Headline = 0.0185f; const val Title = 0.0235f; const val Display = 0.040f
     const val RCard = 0.016f; const val RControl = 0.014f; const val RField = 0.008f
     const val S1 = 0.0025f; const val S2 = 0.005f; const val S3 = 0.0075f; const val S4 = 0.010f; const val S5 = 0.015f; const val S6 = 0.020f
     val Surface = Color(0xFF1C1C1E)
@@ -540,7 +540,7 @@ private fun launch(ctx: Context, vararg intents: Intent?) {
 
 // ---------------------------------------------------------------- UI
 
-internal class PanelItem(val label: String, val icon: ImageVector, val onPick: () -> Unit)
+internal class PanelItem(val label: String, val icon: ImageVector, val detail: String? = null, val onPick: () -> Unit)
 
 @Composable
 internal fun LIcon(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier) =
@@ -884,8 +884,8 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
 
         val a = apps
         if (showPanel && a != null) GridPanel("Control Center", buildList {
-            add(PanelItem("Launcher Settings", Lucide.SlidersHorizontal) { showPanel = false; showSettings = true })
-            if (bt.available) add(PanelItem("Bluetooth & Sound", Lucide.Bluetooth) { showPanel = false; showDevices = true })
+            add(PanelItem("Launcher", Lucide.SlidersHorizontal) { showPanel = false; showSettings = true })
+            if (bt.available) add(PanelItem("Bluetooth", Lucide.Bluetooth) { showPanel = false; showDevices = true })
             a.byPkg["com.android.vending"]?.let { p ->
                 add(PanelItem("Get Apps", Lucide.ShoppingBag) { showPanel = false; launch(ctx, p.intent) })
             }
@@ -898,12 +898,12 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
 
         if (showSettings && editField == null) {
             fun mask(v: String) = if (v.isBlank()) "Not set" else if (v.length <= 8) "Set" else "••••" + v.takeLast(4)
-            Panel("Launcher Settings", listOf(
-                PanelItem("TMDB key  ·  ${mask(Cfg.tmdbKey)}", Lucide.Sparkles) { editField = "tmdb_key" },
-                PanelItem("Plex server  ·  ${Cfg.plexUrl.ifBlank { "Not set" }}", Lucide.HardDrive) { editField = "plex_url" },
+            Panel("Launcher", listOf(
+                PanelItem("TMDB key", Lucide.Sparkles, mask(Cfg.tmdbKey)) { editField = "tmdb_key" },
+                PanelItem("Plex server", Lucide.HardDrive, Cfg.plexUrl.removePrefix("http://").ifBlank { "Not set" }) { editField = "plex_url" },
                 PanelItem("Reset Top Shelf", Lucide.ArrowLeftRight) { setShelf(FAVORITES.take(SHELF_SIZE)); showSettings = false },
                 PanelItem("Close", Lucide.X) { showSettings = false },
-            ), Alignment.Center, w, h, panelFirst, panelWidth = 0.34f)
+            ), Alignment.Center, w, h, panelFirst, panelWidth = 0.38f)
         }
         editField?.let { field ->
             TextEntry(
@@ -989,15 +989,12 @@ private fun GlyphButton(icon: ImageVector, w: Dp, enabled: Boolean, onDown: () -
 private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, firstReq: FocusRequester) {
     Box(Modifier.fillMaxSize().background(Ds.Scrim)) {
         val shape = RoundedCornerShape(w.u(Ds.RCard))
-        val tile = w * 0.092f
-        val gap = w * 0.0075f
+        val tile = w * 0.105f
+        val gap = w * 0.008f
         Column(Modifier.align(Alignment.TopEnd).padding(top = h * 0.13f, end = w * 0.05f)
             .clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape)
             .padding(horizontal = w * 0.012f, vertical = w * 0.011f),
             verticalArrangement = Arrangement.spacedBy(gap)) {
-            BasicText(title.uppercase(), Modifier.padding(start = w * 0.002f, bottom = w * 0.002f), style = TextStyle(
-                color = Color.White.copy(alpha = 0.5f), fontSize = w.ty(Ds.Caption), fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.5.sp), maxLines = 1)
             items.chunked(3).forEachIndexed { r, rowItems ->
                 Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     rowItems.forEachIndexed { c, e ->
@@ -1010,10 +1007,10 @@ private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, first
                             .then(if (r == 0 && c == 0) Modifier.focusRequester(firstReq) else Modifier)
                             .onFocusChanged { f = it.isFocused }.okClick(e.onPick),
                             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            LIcon(e.icon, tint, w * 0.0245f)
-                            Spacer(Modifier.height(w * 0.0065f))
+                            LIcon(e.icon, tint, w * 0.028f)
+                            Spacer(Modifier.height(w * 0.007f))
                             BasicText(e.label, style = TextStyle(color = tint, fontSize = w.ty(Ds.Footnote),
-                                fontWeight = FontWeight.Medium), maxLines = 1)
+                                fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 2)
                         }
                     }
                 }
@@ -1023,7 +1020,7 @@ private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, first
 }
 
 @Composable
-internal fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp, h: Dp, firstReq: FocusRequester, anchor: Rect? = null, panelWidth: Float = 0.25f) {
+internal fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp, h: Dp, firstReq: FocusRequester, anchor: Rect? = null, panelWidth: Float = 0.29f) {
     Box(Modifier.fillMaxSize().background(Ds.Scrim)) {
         val shape = RoundedCornerShape(w.u(Ds.RCard))
         // With an anchor the menu sits beside the tile it belongs to (right side, flipping left near the edge) and is
@@ -1056,12 +1053,15 @@ internal fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: D
                     .background(if (f) Color.White else Color.Transparent)
                     .then(if (i == 0) Modifier.focusRequester(firstReq) else Modifier)
                     .onFocusChanged { f = it.isFocused }.okClick(e.onPick)
-                    .padding(horizontal = w.u(Ds.S4), vertical = w.u(Ds.S3 * 0.9f)),
+                    .padding(horizontal = w.u(Ds.S5), vertical = w.u(Ds.S4)),
                     verticalAlignment = Alignment.CenterVertically) {
-                    LIcon(e.icon, if (f) Color.Black else Color.White, w * 0.0145f)
-                    Spacer(Modifier.width(w * 0.0095f))
-                    BasicText(e.label, style = TextStyle(color = if (f) Color.Black else Color.White,
+                    LIcon(e.icon, if (f) Color.Black else Color.White, w * 0.0175f)
+                    Spacer(Modifier.width(w * 0.011f))
+                    BasicText(e.label, Modifier.weight(1f, fill = e.detail != null), style = TextStyle(color = if (f) Color.Black else Color.White,
                         fontSize = w.ty(Ds.Body), fontWeight = FontWeight.Medium), maxLines = 1)
+                    if (e.detail != null) BasicText(e.detail, Modifier.padding(start = w.u(Ds.S4)), style = TextStyle(
+                        color = if (f) Color.Black.copy(alpha = 0.55f) else Ds.TextMuted, fontSize = w.ty(Ds.Footnote)), maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }
