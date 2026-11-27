@@ -325,6 +325,7 @@ internal object Cfg {
     @Volatile var tmdbKey: String = BuildConfig.TMDB_KEY
     @Volatile var plexUrl: String = BuildConfig.PLEX_URL
     fun load(ctx: Context) {
+        if (BuildConfig.DEMO) return                       // demo builds ignore anything saved on the device
         val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         tmdbKey = p.getString("tmdb_key", null) ?: BuildConfig.TMDB_KEY
         plexUrl = p.getString("plex_url", null) ?: BuildConfig.PLEX_URL
@@ -567,7 +568,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
     LaunchedEffect(reloadSignal) { apps = loadApps(ctx) }
 
     // Top shelf order is yours: saved on this device, defaults to FAVORITES.
-    var shelf by remember { mutableStateOf((savedShelf(ctx) ?: FAVORITES).take(SHELF_SIZE)) }
+    var shelf by remember { mutableStateOf(((if (BuildConfig.DEMO) null else savedShelf(ctx)) ?: FAVORITES).take(SHELF_SIZE)) }
     val byPkg = apps?.byPkg ?: emptyMap()
     val favs = remember(shelf, byPkg) { shelf.mapNotNull { byPkg[it] } }
     // New installs (Play Store, sideload) land at the front of the grid, newest first; everything else is A-Z.

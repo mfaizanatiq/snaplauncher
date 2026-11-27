@@ -24,7 +24,7 @@ enum class BtKind { Audio, Speaker, Input, Keyboard, Phone, Other }
 
 class BtDev(
     val addr: String, val name: String, val kind: BtKind,
-    val connected: Boolean, val pairing: Boolean, val raw: BluetoothDevice,
+    val connected: Boolean, val pairing: Boolean, val raw: BluetoothDevice?,
 )
 
 private fun kindOf(d: BluetoothDevice, name: String): BtKind {
@@ -48,8 +48,8 @@ private fun kindOf(d: BluetoothDevice, name: String): BtKind {
 @SuppressLint("MissingPermission")
 class BtController(private val ctx: Context) {
     private val adapter: BluetoothAdapter? = ctx.getSystemService(BluetoothManager::class.java)?.adapter
-    val available get() = adapter != null
-    var on by mutableStateOf(adapter?.isEnabled == true)
+    val available get() = adapter != null || BuildConfig.DEMO
+    var on by mutableStateOf(adapter?.isEnabled == true || BuildConfig.DEMO)
     var scanning by mutableStateOf(false)
     var note by mutableStateOf<String?>(null)
     /** Something went wrong and the user should be told (shown as an alert). */
@@ -65,7 +65,7 @@ class BtController(private val ctx: Context) {
         if (Build.VERSION.SDK_INT >= 31) arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT, android.Manifest.permission.BLUETOOTH_SCAN)
         else arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun hasPermissions() = neededPermissions().all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    fun hasPermissions() = BuildConfig.DEMO || neededPermissions().all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
@@ -102,15 +102,25 @@ class BtController(private val ctx: Context) {
         BluetoothDevice::class.java.getMethod("isConnected").invoke(d) as Boolean
     }.getOrDefault(false)
 
+    private fun demoPaired() = listOf(
+        BtDev("d1", "Living Room Remote", BtKind.Input, true, false, null),
+        BtDev("d2", "Studio Headphones", BtKind.Audio, false, false, null),
+        BtDev("d3", "Wireless Controller", BtKind.Input, false, false, null),
+        BtDev("d4", "Kitchen Speaker", BtKind.Speaker, false, false, null),
+        BtDev("d5", "Travel Earbuds", BtKind.Audio, false, false, null),
+    )
+
     fun refresh() {
+        if (BuildConfig.DEMO) { on = true; paired.clear(); paired.addAll(demoPaired()); return }
         on = adapter?.isEnabled == true
         val list = if (on) runCatching { adapter!!.bondedDevices.map { wrap(it) } }.getOrDefault(emptyList()) else emptyList()
         paired.clear(); paired.addAll(list.sortedWith(compareByDescending<BtDev> { it.connected }.thenBy { it.name.lowercase() }))
         // Keep the nearby list honest as things get paired.
-        nearby.replaceAll { n -> wrap(n.raw, n.name) }
+        nearby.replaceAll { n -> n.raw?.let { wrap(it, n.name) } ?: n }
     }
 
     fun start() {
+        if (BuildConfig.DEMO) { refresh(); return }
         if (started || adapter == null) return
         started = true
         ctx.registerReceiver(receiver, IntentFilter().apply {
@@ -150,6 +160,12 @@ class BtController(private val ctx: Context) {
     }
 
     fun scan() {
+        if (BuildConfig.DEMO) {
+            nearby.clear()
+            nearby.add(BtDev("n1", "Living Room Soundbar", BtKind.Speaker, false, false, null))
+            nearby.add(BtDev("n2", "Game Pad", BtKind.Input, false, false, null))
+            return
+        }
         val a = adapter ?: return
         note = null
         if (!on) { note = "Turn Bluetooth on first"; return }
@@ -162,11 +178,11 @@ class BtController(private val ctx: Context) {
         note = "Pairing with ${d.name}. Confirm on screen if asked."
         runCatching { adapter?.cancelDiscovery() }
         pairingAddr = d.addr
-        if (!d.raw.createBond()) { pairingAddr = null; problem = "Could not start pairing with ${d.name}." }
+        if (d.raw?.createBond() == false) { pairingAddr = null; problem = "Could not start pairing with ${d.name}." }
     }
 
     fun unpair(d: BtDev) {
-        val ok = runCatching { BluetoothDevice::class.java.getMethod("removeBond").invoke(d.raw) as Boolean }.getOrDefault(false)
+        val ok = d.raw?.let { raw -> runCatching { BluetoothDevice::class.java.getMethod("removeBond").invoke(raw) as Boolean }.getOrDefault(false) } ?: false
         if (ok) note = "Removed ${d.name}" else problem = "Android would not remove ${d.name}. Remove it in All Settings > Remotes & accessories."
 
         refresh()
@@ -182,12 +198,12 @@ class BtController(private val ctx: Context) {
     }
 
     fun connect(d: BtDev) {
-        if (call("connect", d.raw)) note = "Connecting to ${d.name}" else problem = "Could not connect to ${d.name}. Make sure it is on and nearby."
+        if (d.raw?.let { call("connect", it) } == true) note = "Connecting to ${d.name}" else problem = "Could not connect to ${d.name}. Make sure it is on and nearby."
 
     }
 
     fun disconnect(d: BtDev) {
-        if (call("disconnect", d.raw)) note = "Disconnected ${d.name}" else problem = "Could not disconnect ${d.name}."
+        if (d.raw?.let { call("disconnect", it) } == true) note = "Disconnected ${d.name}" else problem = "Could not disconnect ${d.name}."
 
     }
 
@@ -197,7 +213,7 @@ class BtController(private val ctx: Context) {
     /** Send sound to [d] (or back to the TV when null) by connecting it and disconnecting the other audio devices. */
     fun routeAudio(d: BtDev?) {
         paired.filter { it.connected && (it.kind == BtKind.Audio || it.kind == BtKind.Speaker) && it.addr != d?.addr }
-            .forEach { call("disconnect", it.raw) }
+            .forEach { x -> x.raw?.let { call("disconnect", it) } }
         if (d != null && !d.connected) connect(d) else note = if (d == null) "Sound is back on the TV" else "Sound is on ${d.name}"
     }
 }

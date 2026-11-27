@@ -22,6 +22,8 @@ android {
         }
         buildConfigField("String", "TMDB_KEY", "\"${cfg.getProperty("tmdb.key", "").trim()}\"")
         buildConfigField("String", "PLEX_URL", "\"${cfg.getProperty("plex.url", "").trim().trimEnd('/')}\"")
+        // demo=true builds show fixture data (network, Bluetooth devices, default shelf) so screenshots hold nothing personal.
+        buildConfigField("boolean", "DEMO", cfg.getProperty("demo", "false").trim().toBoolean().toString())
         buildConfigField("String", "ONLY_PACKAGES", "\"${cfg.getProperty("only.packages", "").replace("\\s".toRegex(), "")}\"")
     }
     buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("debug") } }

@@ -25,7 +25,7 @@ class WifiNet(val ssid: String, val secured: Boolean, val level: Int)
 class WifiCtl(private val ctx: Context) {
     private val wm = ctx.applicationContext.getSystemService(WifiManager::class.java)
     private val cm = ctx.getSystemService(ConnectivityManager::class.java)
-    val available get() = wm != null
+    val available get() = wm != null || BuildConfig.DEMO
     var enabled by mutableStateOf(wm?.isWifiEnabled == true)
     var connected by mutableStateOf(false)
     var ssid by mutableStateOf<String?>(null)
@@ -36,7 +36,7 @@ class WifiCtl(private val ctx: Context) {
     private var started = false
 
     fun neededPermissions() = arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION)
-    fun hasPermissions() = neededPermissions().all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
+    fun hasPermissions() = BuildConfig.DEMO || neededPermissions().all { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
@@ -47,6 +47,7 @@ class WifiCtl(private val ctx: Context) {
 
     @Suppress("DEPRECATION")
     fun readCurrent() {
+        if (BuildConfig.DEMO) { enabled = true; connected = true; ssid = "Living Room"; level = 3; return }
         val w = wm ?: return
         enabled = w.isWifiEnabled
         val info = runCatching { w.connectionInfo }.getOrNull()
@@ -60,6 +61,10 @@ class WifiCtl(private val ctx: Context) {
 
     @Suppress("DEPRECATION")
     private fun readScan() {
+        if (BuildConfig.DEMO) {
+            nets.clear(); nets.addAll(listOf(WifiNet("Living Room", true, 3), WifiNet("Guest", false, 2), WifiNet("Study 5G", true, 2), WifiNet("Cafe Free WiFi", false, 1)))
+            return
+        }
         val w = wm ?: return
         if (!hasPermissions()) return
         val best = HashMap<String, WifiNet>()
@@ -81,6 +86,7 @@ class WifiCtl(private val ctx: Context) {
     }
 
     fun start() {
+        if (BuildConfig.DEMO) { readCurrent(); readScan(); return }
         if (started || wm == null) return
         started = true
         ctx.registerReceiver(receiver, IntentFilter().apply {

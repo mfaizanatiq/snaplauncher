@@ -22,9 +22,10 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. Artwork
 optional "Trending on ..." heroes come from [The Movie Database](https://www.themoviedb.org).
 
 ## Screenshots
-The images in `docs/images/` are captured from a real device running SnapLauncher. They show app tiles and
-title artwork supplied by the apps and by TMDB, reproduced only to demonstrate the launcher. They contain no
-personal data (a dedicated demo build, limited to mainstream apps and with Plex disabled, was used).
+The images in `docs/images/` are captured from a real device running a demo build of SnapLauncher (`demo=true`),
+limited to mainstream apps with Plex disabled. Network and Bluetooth names in them are sample data. App tiles and
+title artwork are supplied by the apps and by TMDB and are reproduced only to demonstrate the launcher. They contain
+no personal data.
 
 ## Trademarks
 Apple, Apple TV and tvOS are trademarks of Apple Inc. Netflix, Prime Video, Plex, YouTube and the other

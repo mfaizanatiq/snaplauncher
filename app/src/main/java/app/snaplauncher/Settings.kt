@@ -387,7 +387,7 @@ internal fun SettingsHost(
             SPage.Launcher -> PageFrame(w, h, "Launcher", true) {
                 item {
                     val k = Cfg.tmdbKey
-                    SRow(Lucide.Sparkles, "TMDB key", w, fm(pg, "tmdb_key"), detail = if (k.isBlank()) "Not set" else if (k.length <= 8) "Set" else "••••" + k.takeLast(4), chevron = true) { push(SPage.Edit("tmdb_key")) }
+                    SRow(Lucide.Sparkles, "TMDB key", w, fm(pg, "tmdb_key"), detail = if (k.isBlank()) "Not set" else if (k.length <= 8 || BuildConfig.DEMO) "Set" else "••••" + k.takeLast(4), chevron = true) { push(SPage.Edit("tmdb_key")) }
                 }
                 item {
                     SRow(Lucide.HardDrive, "Plex server", w, fm(pg, "plex_url"), detail = Cfg.plexUrl.removePrefix("http://").ifBlank { "Not set" }, chevron = true) { push(SPage.Edit("plex_url")) }
