@@ -178,6 +178,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Cfg.load(this)
         registerReceiver(pkgReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_REPLACED); addDataScheme("package")
@@ -297,10 +298,26 @@ private fun requestProgramInit(ctx: Context) {
     }
 }
 
+/** Keys the launcher uses at runtime: set from Launcher Settings (saved on the device), else the build-time values. */
+private object Cfg {
+    @Volatile var tmdbKey: String = BuildConfig.TMDB_KEY
+    @Volatile var plexUrl: String = BuildConfig.PLEX_URL
+    fun load(ctx: Context) {
+        val p = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        tmdbKey = p.getString("tmdb_key", null) ?: BuildConfig.TMDB_KEY
+        plexUrl = p.getString("plex_url", null) ?: BuildConfig.PLEX_URL
+    }
+    fun save(ctx: Context, field: String, value: String) {
+        val v = if (field == "plex_url") value.trim().trimEnd('/').let { if (it.isNotEmpty() && !it.startsWith("http")) "http://$it" else it } else value.trim()
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(field, v).apply()
+        if (field == "tmdb_key") tmdbKey = v else plexUrl = v
+    }
+}
+
 private val ratingCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
 private fun tmdbGet(path: String): JSONObject? = runCatching {
-    val key = BuildConfig.TMDB_KEY
+    val key = Cfg.tmdbKey
     val sep = if ('?' in path) "&" else "?"
     val url = "https://api.themoviedb.org/3$path" + if (key.length > 40) "" else "${sep}api_key=$key"
     val c = URL(url).openConnection() as HttpURLConnection
@@ -328,7 +345,7 @@ private fun tmdbCertSafe(kind: String, id: Int): Boolean {
  * match, or any doubt means it is hidden.
  */
 private fun verifiedSafe(title: String): Boolean = ratingCache.getOrPut(title.lowercase()) {
-    if (BuildConfig.TMDB_KEY.isBlank() || title.isBlank()) return@getOrPut false
+    if (Cfg.tmdbKey.isBlank() || title.isBlank()) return@getOrPut false
     val arr = tmdbGet("/search/multi?query=${URLEncoder.encode(title, "UTF-8")}&include_adult=false")
         ?.optJSONArray("results") ?: return@getOrPut false
     val top = (0 until arr.length()).map { arr.getJSONObject(it) }
@@ -381,7 +398,7 @@ private fun loadTvPrograms(ctx: Context, appLabels: Map<String, String>): Map<St
 
 /** Plex: Continue Watching first, then recent additions; one slide per backdrop. */
 private fun loadPlex(onItem: (HeroItem) -> Unit) {
-    val base = BuildConfig.PLEX_URL
+    val base = Cfg.plexUrl
     if (base.isBlank()) return                       // no server configured: Plex gets the plain branded hero
     val machine = runCatching {
         JSONObject(String(httpGet("$base/")!!)).getJSONObject("MediaContainer").getString("machineIdentifier")
@@ -450,7 +467,7 @@ private val TMDB_PROVIDERS = mapOf(
 
 /** Currently trending titles on one streaming service, via TMDB (https://www.themoviedb.org). */
 private fun loadTmdb(provider: Int, serviceName: String, onItem: (HeroItem) -> Unit) {
-    val key = BuildConfig.TMDB_KEY
+    val key = Cfg.tmdbKey
     if (key.isBlank()) return
     val region = Locale.getDefault().country.ifEmpty { "US" }
     fun get(url: String): ByteArray? = runCatching {
@@ -546,10 +563,11 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
 
     // Per-app top-shelf content, refreshed every time you come back Home.
     val heroes = remember { mutableStateMapOf<String, List<HeroItem>>() }
-    LaunchedEffect(homeSignal, apps) {
+    var cfgVersion by remember { mutableIntStateOf(0) }       // bumped when a key/URL is changed in Launcher Settings
+    LaunchedEffect(homeSignal, apps, cfgVersion) {
         val a = apps ?: return@LaunchedEffect
         withContext(Dispatchers.IO) {
-            if (homeSignal == 0) { requestProgramInit(ctx); delay(2500) }
+            if (homeSignal == 0 && cfgVersion == 0) { requestProgramInit(ctx); delay(2500) }
             val labels = a.byPkg.mapValues { it.value.label }
             // Plex and the TV-provider feeds are independent, so neither waits on the other (TMDB checks can be slow).
             coroutineScope {
@@ -557,7 +575,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
                     loadTvPrograms(ctx, labels).forEach { (pkg, items) -> if (items.isNotEmpty()) heroes[pkg] = items }
                 }
                 launch {
-                    if (BuildConfig.PLEX_URL.isBlank()) return@launch
+                    if (Cfg.plexUrl.isBlank()) return@launch
                     if (homeSignal > 0 && heroes.containsKey(PLEX_PKG)) return@launch  // already have it; avoid flicker
                     val acc = ArrayList<HeroItem>()
                     for (attempt in 0 until 3) {
@@ -570,9 +588,9 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         }
     }
 
-    LaunchedEffect(apps) {
+    LaunchedEffect(apps, cfgVersion) {
         val a = apps ?: return@LaunchedEffect
-        if (BuildConfig.TMDB_KEY.isBlank()) return@LaunchedEffect
+        if (Cfg.tmdbKey.isBlank()) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             for ((pkg, provider) in TMDB_PROVIDERS) {
                 val entry = a.byPkg[pkg] ?: continue
@@ -585,6 +603,8 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
 
     var showPanel by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
+    var editField by remember { mutableStateOf<String?>(null) }    // "tmdb_key" or "plex_url" while its text box is open
     var menuAnchor by remember { mutableStateOf<Rect?>(null) }
     var restoreOverride by remember { mutableStateOf<String?>(null) }   // which tile gets focus when a menu closes
     // One focus handle per app, so focus can return to the exact tile you were editing.
@@ -604,7 +624,10 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         if (save) saveShelf(ctx, shelf) else shelf = moveOrigin
         movingPkg = null
     }
-    BackHandler(enabled = true) { if (movingPkg != null) endMove(false) else if (menuApp != null) menuApp = null else showPanel = false }
+    BackHandler(enabled = true) {
+        if (movingPkg != null) endMove(false) else if (editField != null) editField = null
+        else if (showSettings) showSettings = false else if (menuApp != null) menuApp = null else showPanel = false
+    }
     LaunchedEffect(shelf) { movingPkg?.let { runCatching { reqFor(it).requestFocus() } } }
 
     var focused by remember { mutableStateOf<AppEntry?>(null) }
@@ -623,7 +646,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
     LaunchedEffect(apps) { if (apps != null) { delay(3500); heroGrace = true } }
     val items = focused?.let { f ->
         heroes[f.pkg] ?: run {
-            val expects = (f.pkg in TMDB_PROVIDERS && BuildConfig.TMDB_KEY.isNotBlank()) || (f.pkg == PLEX_PKG && BuildConfig.PLEX_URL.isNotBlank())
+            val expects = (f.pkg in TMDB_PROVIDERS && Cfg.tmdbKey.isNotBlank()) || (f.pkg == PLEX_PKG && Cfg.plexUrl.isNotBlank())
             if (defaultArt.isEmpty() || (expects && !heroGrace)) null
             else listOf(HeroItem("", f.label, "", defaultArt[(f.pkg.hashCode() and 0x7fffffff) % defaultArt.size], true, f.accent, null))
         }
@@ -643,7 +666,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
 
     LaunchedEffect(homeSignal, apps) {
         if (apps == null) return@LaunchedEffect
-        showPanel = false; menuApp = null
+        showPanel = false; menuApp = null; showSettings = false; editField = null
         colState.scrollToItem(0)
         // The system hands focus to the first focusable (the bell) as the window appears; keep claiming the
         // first tile for ~2s so we always end up there.
@@ -651,12 +674,16 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         val target = (favs.firstOrNull() ?: rest.firstOrNull())?.pkg ?: return@LaunchedEffect
         repeat(12) { runCatching { reqFor(target).requestFocus() }; delay(150) }
     }
-    val overlayOpen = showPanel || menuApp != null
+    val overlayOpen = showPanel || menuApp != null || showSettings
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var lastRow by remember { mutableIntStateOf(0) }
     LaunchedEffect(homeSignal) { lastRow = 0 }
     val topMarginHolder = remember { intArrayOf(0) }   // set once the screen size is known
+    // Opening Launcher Settings from the Control Center (or returning from a text box) needs focus on the list again.
+    LaunchedEffect(showSettings, editField) {
+        if (showSettings && editField == null) { delay(80); repeat(10) { if (runCatching { panelFirst.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
+    }
     LaunchedEffect(overlayOpen) {
         if (overlayOpen) { repeat(20) { if (runCatching { panelFirst.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
         else if (apps != null) {
@@ -823,6 +850,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
 
         val a = apps
         if (showPanel && a != null) GridPanel("Control Center", buildList {
+            add(PanelItem("Launcher Settings", Lucide.SlidersHorizontal) { showPanel = false; showSettings = true })
             a.byPkg["com.android.vending"]?.let { p ->
                 add(PanelItem("Get Apps", Lucide.ShoppingBag) { showPanel = false; launch(ctx, p.intent) })
             }
@@ -830,6 +858,28 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
                 showPanel = false; launch(ctx, e.intent)
             }) }
         }, w, h, panelFirst)
+
+        if (showSettings) {
+            fun mask(v: String) = if (v.isBlank()) "Not set" else if (v.length <= 8) "Set" else "••••" + v.takeLast(4)
+            Panel("Launcher Settings", listOf(
+                PanelItem("TMDB key  ·  ${mask(Cfg.tmdbKey)}", Lucide.Sparkles) { editField = "tmdb_key" },
+                PanelItem("Plex server  ·  ${Cfg.plexUrl.ifBlank { "Not set" }}", Lucide.HardDrive) { editField = "plex_url" },
+                PanelItem("Reset Top Shelf", Lucide.ArrowLeftRight) { setShelf(FAVORITES.take(SHELF_SIZE)); showSettings = false },
+                PanelItem("Close", Lucide.X) { showSettings = false },
+            ), Alignment.TopStart, w, h, panelFirst, panelWidth = 0.34f)
+        }
+        editField?.let { field ->
+            TextEntry(
+                title = if (field == "tmdb_key") "TMDB API key" else "Plex server address",
+                hint = if (field == "tmdb_key") "Paste your key from themoviedb.org. Leave empty to turn artwork heroes off."
+                       else "For example 192.168.1.20:32400. Leave empty to turn Plex off.",
+                initial = if (field == "tmdb_key") Cfg.tmdbKey else Cfg.plexUrl, w = w, h = h,
+                onDone = { v ->
+                    Cfg.save(ctx, field, v); editField = null
+                    ratingCache.clear(); heroes.clear(); cfgVersion++
+                },
+            )
+        }
 
         menuApp?.let { m ->
             val onShelf = m.pkg in shelf
@@ -935,7 +985,7 @@ private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, first
 }
 
 @Composable
-private fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp, h: Dp, firstReq: FocusRequester, anchor: Rect? = null) {
+private fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp, h: Dp, firstReq: FocusRequester, anchor: Rect? = null, panelWidth: Float = 0.25f) {
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
         val shape = RoundedCornerShape(w * 0.016f)
         // With an anchor the menu sits beside the tile it belongs to (right side, flipping left near the edge) and is
@@ -950,7 +1000,7 @@ private fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp
             val y = anchor.top.toInt().coerceIn(edge, (c.maxHeight - p.height - edge).coerceAtLeast(edge))
             layout(c.maxWidth, c.maxHeight) { p.place(x, y) }
         }
-        Column(place.width(w * 0.25f)
+        Column(place.width(w * panelWidth)
             .clip(shape).background(Color(0xFF1C1C1E)).border(w * 0.0005f, Color.White.copy(alpha = 0.12f), shape)
             .padding(w * 0.007f),
             verticalArrangement = Arrangement.spacedBy(w * 0.0025f)) {
@@ -973,6 +1023,35 @@ private fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp
                         fontSize = (w.value * 0.0128f).sp, fontWeight = FontWeight.Medium), maxLines = 1)
                 }
             }
+        }
+    }
+}
+
+/** A single text box in a glass card. Enter / the keyboard's Done saves; Back (handled by the caller) cancels. */
+@Composable
+private fun TextEntry(title: String, hint: String, initial: String, w: Dp, h: Dp, onDone: (String) -> Unit) {
+    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
+    val req = remember { FocusRequester() }
+    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) { delay(150); runCatching { req.requestFocus() }; kb?.show() }
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+        val shape = RoundedCornerShape(w * 0.016f)
+        Column(Modifier.width(w * 0.5f).clip(shape).background(Color(0xFF1C1C1E)).border(w * 0.0005f, Color.White.copy(alpha = 0.12f), shape)
+            .padding(w * 0.02f), verticalArrangement = Arrangement.spacedBy(w * 0.01f)) {
+            BasicText(title.uppercase(), style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = (w.value * 0.0095f).sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp))
+            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(w * 0.008f)).background(Color.White.copy(alpha = 0.1f))
+                .padding(horizontal = w * 0.012f, vertical = w * 0.009f)) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(req),
+                    textStyle = TextStyle(color = Color.White, fontSize = (w.value * 0.0145f).sp, fontWeight = FontWeight.Medium),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone(text.text) }),
+                )
+            }
+            BasicText(hint, style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = (w.value * 0.0108f).sp))
+            BasicText("Enter saves  ·  Back cancels", style = TextStyle(color = Color.White.copy(alpha = 0.4f), fontSize = (w.value * 0.0095f).sp))
         }
     }
 }

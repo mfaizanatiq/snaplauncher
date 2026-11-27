@@ -82,6 +82,7 @@ Hold **OK** on any app. A menu opens right beside it so you can move it, pin it 
 | **Navigation** | Back stays on Home. OK launches. Hold OK or Menu edits |
 | **Motion** | Spring physics throughout, with one soft glide between shelf and grid |
 | **Icons** | [Lucide](https://lucide.dev), drawn as native vectors |
+| **Launcher Settings** | Set your TMDB key and Plex server on the TV, no rebuild |
 | **Safe by default** | Hero content limited to G, PG, TV-Y, TV-G and TV-PG |
 
 <br>
@@ -130,7 +131,9 @@ adb shell pm enable com.google.android.tvlauncher
 
 <br>
 
-Copy `config.properties.example` to `config.properties`. The file is git-ignored; never commit it.
+**On the TV:** open the Control Center (gear, top right) and choose **Launcher Settings** to enter your TMDB key and Plex address with the remote and on-screen keyboard. They are saved on the device and apply immediately, no rebuild needed.
+
+**At build time:** copy `config.properties.example` to `config.properties`. The file is git-ignored; never commit it. Values set on the TV take priority over it.
 
 | Key | What it does |
 |---|---|
@@ -138,7 +141,7 @@ Copy `config.properties.example` to `config.properties`. The file is git-ignored
 | `plex.url` | Adds a Plex hero (Continue Watching, Recently Added) from your own server, for example `http://192.168.1.20:32400`. Requires LAN access without a token. |
 | `only.packages` | Comma-separated package names. When set, only those apps appear. Handy for clean screenshots. |
 
-Values are compiled into the APK, so **do not share builds that contain real values.**
+Build-time values are compiled into the APK, so **do not share builds that contain real values.** Keys entered on the TV stay on that device only.
 
 </details>
 
