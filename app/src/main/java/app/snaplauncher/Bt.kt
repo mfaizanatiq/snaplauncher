@@ -52,6 +52,9 @@ class BtController(private val ctx: Context) {
     var on by mutableStateOf(adapter?.isEnabled == true)
     var scanning by mutableStateOf(false)
     var note by mutableStateOf<String?>(null)
+    /** Something went wrong and the user should be told (shown as an alert). */
+    var problem by mutableStateOf<String?>(null)
+    private var pairingAddr: String? = null
     val paired = mutableStateListOf<BtDev>()
     val nearby = mutableStateListOf<BtDev>()
     private var started = false
@@ -80,8 +83,11 @@ class BtController(private val ctx: Context) {
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> {
                     val d = i.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
                     val st = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.ERROR)
-                    if (d != null && st == BluetoothDevice.BOND_BONDED) { nearby.removeAll { it.addr == d.address }; note = "Paired with ${d.name ?: d.address}" }
-                    if (d != null && st == BluetoothDevice.BOND_NONE) note = "Could not pair with ${d.name ?: d.address}, or it was removed"
+                    if (d != null && st == BluetoothDevice.BOND_BONDED) { pairingAddr = null; nearby.removeAll { it.addr == d.address }; note = "Paired with ${d.name ?: d.address}" }
+                    if (d != null && st == BluetoothDevice.BOND_NONE && d.address == pairingAddr) {
+                        pairingAddr = null
+                        problem = "Could not pair with ${d.name ?: d.address}. Check that it is in pairing mode, then try again."
+                    }
                     refresh()
                 }
                 else -> refresh()                                   // ACL / profile connection changes
@@ -155,12 +161,14 @@ class BtController(private val ctx: Context) {
     fun pair(d: BtDev) {
         note = "Pairing with ${d.name}. Confirm on screen if asked."
         runCatching { adapter?.cancelDiscovery() }
-        if (!d.raw.createBond()) note = "Could not start pairing with ${d.name}"
+        pairingAddr = d.addr
+        if (!d.raw.createBond()) { pairingAddr = null; problem = "Could not start pairing with ${d.name}." }
     }
 
     fun unpair(d: BtDev) {
         val ok = runCatching { BluetoothDevice::class.java.getMethod("removeBond").invoke(d.raw) as Boolean }.getOrDefault(false)
-        note = if (ok) "Removed ${d.name}" else "Android blocked removing ${d.name}. Use All Settings > Remotes & accessories."
+        if (ok) note = "Removed ${d.name}" else problem = "Android would not remove ${d.name}. Remove it in All Settings > Remotes & accessories."
+
         refresh()
     }
 
@@ -174,11 +182,13 @@ class BtController(private val ctx: Context) {
     }
 
     fun connect(d: BtDev) {
-        note = if (call("connect", d.raw)) "Connecting to ${d.name}" else "Could not connect to ${d.name}. Make sure it is on and nearby."
+        if (call("connect", d.raw)) note = "Connecting to ${d.name}" else problem = "Could not connect to ${d.name}. Make sure it is on and nearby."
+
     }
 
     fun disconnect(d: BtDev) {
-        note = if (call("disconnect", d.raw)) "Disconnected ${d.name}" else "Could not disconnect ${d.name}"
+        if (call("disconnect", d.raw)) note = "Disconnected ${d.name}" else problem = "Could not disconnect ${d.name}."
+
     }
 
     /** Headphones or speakers currently connected: where sound goes instead of the TV. */

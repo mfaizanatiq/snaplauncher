@@ -3,6 +3,7 @@ package app.snaplauncher
 import android.content.Intent
 import android.provider.Settings
 import android.view.KeyEvent as AKeyEvent
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Spring
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -83,11 +85,10 @@ internal sealed class SPage(val depth: Int) {
     object Bluetooth : SPage(1)
     object Launcher : SPage(1)
     data class BtDevice(val addr: String) : SPage(2)
-    data class BtForget(val addr: String) : SPage(3)
     data class Edit(val field: String) : SPage(2)
 }
 
-private val Danger = Color(0xFFFF453A)
+internal val Danger = Color(0xFFFF453A)
 
 private fun iconFor(k: BtKind): ImageVector = when (k) {
     BtKind.Audio -> Lucide.Headphones
@@ -117,11 +118,11 @@ internal fun SRow(
 ) {
     var f by remember { mutableStateOf(false) }
     val sc by animateFloatAsState(if (f) 1.02f else 1f, Snap, label = "srow")
-    val ink = if (f) (if (destructive) Color(0xFFD70015) else Color.Black) else (if (destructive) Danger else Color.White)
-    val quiet = if (f) Color.Black.copy(alpha = 0.55f) else Ds.TextMuted
+    val ink = if (destructive) (if (f) Color.White else Danger) else (if (f) Color.Black else Color.White)
+    val quiet = if (f) (if (destructive) Color.White.copy(alpha = 0.75f) else Color.Black.copy(alpha = 0.55f)) else Ds.TextMuted
     Row(modifier.fillMaxWidth().graphicsLayer { scaleX = sc; scaleY = sc }
         .clip(RoundedCornerShape(50))
-        .background(if (f) Color.White else Color.Transparent)
+        .background(if (f) (if (destructive) Danger else Color.White) else Color.Transparent)
         .onFocusChanged { f = it.isFocused }
         .then(keys).okClick(onClick)
         .padding(horizontal = w.u(Ds.S5), vertical = w.u(Ds.S4)),
@@ -163,14 +164,15 @@ private fun SGap(w: Dp) = Spacer(Modifier.height(w.u(Ds.S3)))
 @Composable
 private fun SSwitch(on: Boolean, w: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
-    val sc by animateFloatAsState(if (f) 1.1f else 1f, Snap, label = "sw")
+    val sc by animateFloatAsState(if (f) 1.16f else 1f, Snap, label = "sw")
     val pos by animateFloatAsState(if (on) 1f else 0f, Snap, label = "swpos")
     val tw = w.u(0.04f); val th = w.u(0.0235f); val pad = w.u(0.0024f); val knob = th - pad * 2
     Box(modifier.graphicsLayer { scaleX = sc; scaleY = sc }.width(tw).height(th).clip(CircleShape)
-        .background(if (on) Color(0xFF30D158) else Color.White.copy(alpha = 0.22f))
-        .then(if (f) Modifier.border(w.u(0.0016f), Color.White, CircleShape) else Modifier)
+        .background(if (on) Color.White else Color.White.copy(alpha = 0.22f))
+        .then(if (f && !on) Modifier.border(w.u(0.0016f), Color.White, CircleShape) else Modifier)
         .onFocusChanged { f = it.isFocused }.okClick(onClick)) {
-        Box(Modifier.padding(start = pad + (tw - knob - pad * 2) * pos, top = pad).size(knob).clip(CircleShape).background(Color.White))
+        Box(Modifier.padding(start = pad + (tw - knob - pad * 2) * pos, top = pad).size(knob).clip(CircleShape)
+            .background(if (on) Ds.Surface else Color.White))
     }
 }
 
@@ -224,6 +226,7 @@ internal fun SettingsHost(
     val wifiPerm = remember(permTick) { wifi.hasPermissions() }
     var note by remember { mutableStateOf<String?>(null) }
     var filter by remember { mutableStateOf("All") }
+    var alert by remember { mutableStateOf<AlertSpec?>(null) }
 
     // Focus: one requester per row per page. Coming back to a page puts focus on the row you left.
     val reqs = remember { HashMap<String, FocusRequester>() }
@@ -236,7 +239,7 @@ internal fun SettingsHost(
         delay(280)                                              // let the slide finish first
         val first = when (page) {
             SPage.Hub -> "volume"; SPage.Output -> "tv"; SPage.Wifi -> "scan"; SPage.Launcher -> "tmdb_key"
-            is SPage.BtDevice -> "conn"; is SPage.BtForget -> "cancel"
+            is SPage.BtDevice -> "conn"
             SPage.Bluetooth -> bt.paired.firstOrNull()?.let { "d:" + it.addr } ?: "scan"
             else -> "x"
         }
@@ -330,7 +333,13 @@ internal fun SettingsHost(
                 val sel = if (filter in filters) filter else "All"
                 val shown = bt.paired.filter { sel == "All" || (sel == "Connected" && it.connected) || category(it) == sel }
                     .sortedWith(compareByDescending<BtDev> { it.connected }.thenBy { categoryOrder.indexOf(category(it)) }.thenBy { it.name.lowercase() })
-                PageFrame(w, h, "Bluetooth", true, trailing = { SSwitch(bt.on, w, fm(pg, "toggle")) { bt.toggle() } }) {
+                PageFrame(w, h, "Bluetooth", true, trailing = {
+                    SSwitch(bt.on, w, fm(pg, "toggle")) {
+                        // Switching Bluetooth off also drops the SHIELD remote, so say so first.
+                        if (bt.on && bt.paired.any { it.connected }) alert = AlertSpec("Turn off Bluetooth?", "Everything connected over Bluetooth will disconnect, including your remote.", "Turn Off", true) { bt.toggle() }
+                        else bt.toggle()
+                    }
+                }) {
                     if (!bt.on) item { SNote("Bluetooth is off", w) } else {
                         if (bt.paired.size > 1) item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(w.u(Ds.S2)), contentPadding = PaddingValues(horizontal = w.u(Ds.S4), vertical = w.u(Ds.S3))) {
@@ -368,19 +377,10 @@ internal fun SettingsHost(
                         SRow(if (d.connected) Lucide.Unlink else Lucide.Bluetooth, if (d.connected) "Disconnect" else "Connect", w, fm(pg, "conn"),
                             detail = if (d.connected) "Connected" else null) { if (d.connected) bt.disconnect(d) else bt.connect(d) }
                     }
-                    item { SRow(Lucide.Trash2, "Unpair", w, fm(pg, "unpair"), destructive = true, chevron = true) { push(SPage.BtForget(d.addr)) } }
+                    item { SRow(Lucide.Trash2, "Unpair", w, fm(pg, "unpair"), destructive = true) {
+                        alert = AlertSpec("Unpair ${d.name}?", "You will need to pair it again before you can use it.", "Unpair", true) { bt.unpair(d); popTo(SPage.Bluetooth) }
+                    } }
                     bt.note?.let { n -> item { SNote(n, w) } }
-                }
-            }
-
-            is SPage.BtForget -> {
-                val d = bt.paired.firstOrNull { it.addr == pg.addr }
-                if (d == null) { LaunchedEffect(Unit) { popTo(SPage.Bluetooth) }; return }
-                PageFrame(w, h, "Unpair ${d.name}?", true) {
-                    item { SNote("You will need to pair it again before you can use it.", w) }
-                    // Cancel comes first so it holds focus: a stray OK can never remove a device.
-                    item { SRow(Lucide.X, "Cancel", w, fm(pg, "cancel")) { pop() } }
-                    item { SRow(Lucide.Trash2, "Unpair", w, fm(pg, "unpair"), destructive = true) { bt.unpair(d); popTo(SPage.Bluetooth) } }
                 }
             }
 
@@ -392,7 +392,9 @@ internal fun SettingsHost(
                 item {
                     SRow(Lucide.HardDrive, "Plex server", w, fm(pg, "plex_url"), detail = Cfg.plexUrl.removePrefix("http://").ifBlank { "Not set" }, chevron = true) { push(SPage.Edit("plex_url")) }
                 }
-                item { SRow(Lucide.ArrowLeftRight, "Reset top shelf", w, fm(pg, "reset")) { onResetShelf(); note = "Top shelf reset" } }
+                item { SRow(Lucide.ArrowLeftRight, "Reset top shelf", w, fm(pg, "reset")) {
+                        alert = AlertSpec("Reset top shelf?", "Your top shelf goes back to the default apps and order.", "Reset") { onResetShelf(); note = "Top shelf reset" }
+                    } }
                 note?.let { n -> item { SNote(n, w) } }
             }
 
@@ -436,6 +438,72 @@ internal fun SettingsHost(
                     (slideOutHorizontally(tween(200)) { if (fwd) -it / 4 else it / 4 } + fadeOut(tween(140))) using
                     SizeTransform(clip = true) { _, _ -> spring<IntSize>(stiffness = Spring.StiffnessMediumLow) }
             }) { pg -> Content(pg) }
+        }
+        // One alert at a time, over the widget: either a confirmation we asked for or a problem Bluetooth reported.
+        val spec = alert ?: bt.problem?.let { AlertSpec("Bluetooth", it, null) }
+        var alertWasShown by remember { mutableStateOf(false) }
+        LaunchedEffect(spec != null) {
+            if (spec != null) { alertWasShown = true; return@LaunchedEffect }
+            if (!alertWasShown) return@LaunchedEffect
+            alertWasShown = false
+            delay(80)                                           // back to the row that opened the alert
+            val k = last["$page"] ?: return@LaunchedEffect
+            repeat(8) { if (runCatching { req(page, k).requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) }
+        }
+        if (spec != null) AlertCard(w, spec) { if (alert != null) alert = null else bt.problem = null }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Alerts
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A decision or a problem. [confirm] null means information only (a single OK). */
+internal class AlertSpec(val title: String, val message: String, val confirm: String?, val destructive: Boolean = false, val onConfirm: () -> Unit = {})
+
+@Composable
+private fun AlertButton(label: String, w: Dp, req: FocusRequester, primary: Boolean, destructive: Boolean = false, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (f) 1.03f else 1f, Snap, label = "alertbtn")
+    val pill = RoundedCornerShape(50)
+    val white = f
+    Box(Modifier.fillMaxWidth().graphicsLayer { scaleX = sc; scaleY = sc }.clip(pill)
+        .background(if (f) (if (destructive) Danger else Color.White) else Color.White.copy(alpha = 0.14f))
+        .focusRequester(req).onFocusChanged { f = it.isFocused }.okClick(onClick)
+        .padding(vertical = w.u(Ds.S4)), contentAlignment = Alignment.Center) {
+        BasicText(label, style = TextStyle(
+            color = if (destructive) (if (f) Color.White else Danger) else (if (white) Color.Black else Color.White),
+            fontSize = w.ty(Ds.Body), fontWeight = FontWeight.SemiBold), maxLines = 1)
+    }
+}
+
+/**
+ * The one alert: a small centred card over a dimmed screen. Cancel holds focus, so a stray OK never does the
+ * destructive thing; Back cancels. The remote is trapped inside it until you answer.
+ */
+@Composable
+internal fun AlertCard(w: Dp, spec: AlertSpec, onDismiss: () -> Unit) {
+    val info = spec.confirm == null
+    val first = remember { FocusRequester() }
+    val second = remember { FocusRequester() }
+    BackHandler(true) { onDismiss() }
+    LaunchedEffect(Unit) { delay(120); repeat(10) { if (runCatching { first.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
+    val shape = RoundedCornerShape(w.u(Ds.RCard))
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.62f)).onPreviewKeyEvent { e ->
+        val k = e.nativeKeyEvent.keyCode
+        val dpad = k == AKeyEvent.KEYCODE_DPAD_UP || k == AKeyEvent.KEYCODE_DPAD_DOWN || k == AKeyEvent.KEYCODE_DPAD_LEFT || k == AKeyEvent.KEYCODE_DPAD_RIGHT
+        if (dpad && e.type == KeyEventType.KeyDown && !info) {
+            if (k == AKeyEvent.KEYCODE_DPAD_DOWN) runCatching { second.requestFocus() }
+            if (k == AKeyEvent.KEYCODE_DPAD_UP) runCatching { first.requestFocus() }
+        }
+        dpad                                                     // focus never leaves the alert
+    }, contentAlignment = Alignment.Center) {
+        Column(Modifier.width(w * 0.30f).clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape).padding(w.u(Ds.S5)),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(w.u(Ds.S3))) {
+            BasicText(spec.title, Modifier.fillMaxWidth(), style = TextStyle(color = Color.White, fontSize = w.ty(Ds.Headline), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center))
+            BasicText(spec.message, Modifier.fillMaxWidth().padding(bottom = w.u(Ds.S3)), style = TextStyle(color = Ds.TextMuted, fontSize = w.ty(Ds.Footnote), textAlign = TextAlign.Center))
+            AlertButton(if (info) "OK" else "Cancel", w, first, primary = true, onClick = onDismiss)
+            if (!info) AlertButton(spec.confirm!!, w, second, primary = false, destructive = spec.destructive) { onDismiss(); spec.onConfirm() }
         }
     }
 }

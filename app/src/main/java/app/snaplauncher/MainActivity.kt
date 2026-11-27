@@ -540,7 +540,7 @@ private fun launch(ctx: Context, vararg intents: Intent?) {
 
 // ---------------------------------------------------------------- UI
 
-internal class PanelItem(val label: String, val icon: ImageVector, val detail: String? = null, val onPick: () -> Unit)
+internal class PanelItem(val label: String, val icon: ImageVector, val detail: String? = null, val destructive: Boolean = false, val onPick: () -> Unit)
 
 @Composable
 internal fun LIcon(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier) =
@@ -624,6 +624,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
     }
 
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
+    var appAlert by remember { mutableStateOf<AlertSpec?>(null) }      // confirm before uninstalling an app
     // Settings is one widget with a page stack (empty = closed). Back pops a page; popping the last page closes it.
     var settingsStack by remember { mutableStateOf<List<SPage>>(emptyList()) }
     val settingsOpen = settingsStack.isNotEmpty()
@@ -697,7 +698,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
 
     LaunchedEffect(homeSignal, apps) {
         if (apps == null) return@LaunchedEffect
-        menuApp = null; settingsStack = emptyList()
+        menuApp = null; appAlert = null; settingsStack = emptyList()
         colState.scrollToItem(0)
         // The system hands focus to the first focusable (the bell) as the window appears; keep claiming the
         // first tile for ~2s so we always end up there.
@@ -705,7 +706,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
         val target = (favs.firstOrNull() ?: rest.firstOrNull())?.pkg ?: return@LaunchedEffect
         repeat(12) { runCatching { reqFor(target).requestFocus() }; delay(150) }
     }
-    val overlayOpen = menuApp != null || settingsOpen
+    val overlayOpen = menuApp != null || settingsOpen || appAlert != null
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var lastRow by remember { mutableIntStateOf(0) }
@@ -909,14 +910,18 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
                 val isSystem = runCatching {
                     (ctx.packageManager.getApplicationInfo(m.pkg, 0).flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
                 }.getOrDefault(true)
-                if (!isSystem) add(PanelItem("Uninstall", Lucide.Trash2) {
+                if (!isSystem) add(PanelItem("Uninstall", Lucide.Trash2, destructive = true) {
                     menuApp = null
-                    launch(ctx, Intent(Intent.ACTION_DELETE, Uri.parse("package:${m.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    appAlert = AlertSpec("Uninstall ${m.label}?", "The app and its data will be removed from this device.", "Uninstall", true) {
+                        launch(ctx, Intent(Intent.ACTION_DELETE, Uri.parse("package:${m.pkg}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
                 })
                 add(PanelItem("Cancel", Lucide.X) { menuApp = null })
             }
             Panel(m.label, list, Alignment.TopStart, w, h, panelFirst, anchor = menuAnchor)
         }
+
+        appAlert?.let { AlertCard(w, it) { appAlert = null } }
     }
 }
 
@@ -984,14 +989,15 @@ internal fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: D
                 val s by animateFloatAsState(if (f) 1.025f else 1f, Snap, label = "pr")
                 Row(Modifier.fillMaxWidth().graphicsLayer { scaleX = s; scaleY = s }
                     .clip(RoundedCornerShape(50))
-                    .background(if (f) Color.White else Color.Transparent)
+                    .background(if (f) (if (e.destructive) Danger else Color.White) else Color.Transparent)
                     .then(if (i == 0) Modifier.focusRequester(firstReq) else Modifier)
                     .onFocusChanged { f = it.isFocused }.okClick(e.onPick)
                     .padding(horizontal = w.u(Ds.S5), vertical = w.u(Ds.S4)),
                     verticalAlignment = Alignment.CenterVertically) {
-                    LIcon(e.icon, if (f) Color.Black else Color.White, w * 0.0175f)
+                    val ink = if (e.destructive) (if (f) Color.White else Danger) else (if (f) Color.Black else Color.White)
+                    LIcon(e.icon, ink, w * 0.0175f)
                     Spacer(Modifier.width(w * 0.011f))
-                    BasicText(e.label, Modifier.weight(1f, fill = e.detail != null), style = TextStyle(color = if (f) Color.Black else Color.White,
+                    BasicText(e.label, Modifier.weight(1f, fill = e.detail != null), style = TextStyle(color = ink,
                         fontSize = w.ty(Ds.Body), fontWeight = FontWeight.Medium), maxLines = 1)
                     if (e.detail != null) BasicText(e.detail, Modifier.padding(start = w.u(Ds.S4)), style = TextStyle(
                         color = if (f) Color.Black.copy(alpha = 0.55f) else Ds.TextMuted, fontSize = w.ty(Ds.Footnote)), maxLines = 1,
