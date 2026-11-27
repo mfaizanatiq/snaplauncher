@@ -321,7 +321,7 @@ internal object Ds {
 internal fun Dp.ty(f: Float) = (value * f).sp      // type size from the scale
 internal fun Dp.u(f: Float): Dp = this * f           // length from the scale
 
-private object Cfg {
+internal object Cfg {
     @Volatile var tmdbKey: String = BuildConfig.TMDB_KEY
     @Volatile var plexUrl: String = BuildConfig.PLEX_URL
     fun load(ctx: Context) {
@@ -546,7 +546,7 @@ internal class PanelItem(val label: String, val icon: ImageVector, val detail: S
 internal fun LIcon(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier) =
     Image(rememberVectorPainter(icon), null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 
-private fun settingsIcon(label: String): ImageVector = when (label) {
+internal fun settingsIcon(label: String): ImageVector = when (label) {
     "Network" -> Lucide.Wifi; "Display" -> Lucide.Monitor; "Sound" -> Lucide.Volume2
     "Bluetooth" -> Lucide.Bluetooth; "Apps" -> Lucide.LayoutGrid; "Storage" -> Lucide.HardDrive
     "Screensaver" -> Lucide.Sparkles; else -> Lucide.Settings
@@ -623,13 +623,13 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
         }
     }
 
-    var showPanel by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
-    var showDevices by remember { mutableStateOf(false) }
+    // Settings is one widget with a page stack (empty = closed). Back pops a page; popping the last page closes it.
+    var settingsStack by remember { mutableStateOf<List<SPage>>(emptyList()) }
+    val settingsOpen = settingsStack.isNotEmpty()
     val bt = remember { BtController(ctx) }
     val audio = remember { AudioCtl(ctx) }
-    var editField by remember { mutableStateOf<String?>(null) }    // "tmdb_key" or "plex_url" while its text box is open
+    val wifi = remember { WifiCtl(ctx) }
     var menuAnchor by remember { mutableStateOf<Rect?>(null) }
     var restoreOverride by remember { mutableStateOf<String?>(null) }   // which tile gets focus when a menu closes
     // One focus handle per app, so focus can return to the exact tile you were editing.
@@ -650,8 +650,9 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
         movingPkg = null
     }
     BackHandler(enabled = true) {
-        if (movingPkg != null) endMove(false) else if (editField != null) editField = null
-        else if (showSettings) showSettings = false else if (showDevices) { showDevices = false; showPanel = true } else if (menuApp != null) menuApp = null else showPanel = false
+        if (movingPkg != null) endMove(false)
+        else if (settingsOpen) settingsStack = settingsStack.dropLast(1)
+        else if (menuApp != null) menuApp = null
     }
     LaunchedEffect(shelf) { movingPkg?.let { runCatching { reqFor(it).requestFocus() } } }
 
@@ -696,7 +697,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
 
     LaunchedEffect(homeSignal, apps) {
         if (apps == null) return@LaunchedEffect
-        showPanel = false; menuApp = null; showSettings = false; editField = null; showDevices = false
+        menuApp = null; settingsStack = emptyList()
         colState.scrollToItem(0)
         // The system hands focus to the first focusable (the bell) as the window appears; keep claiming the
         // first tile for ~2s so we always end up there.
@@ -704,20 +705,12 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
         val target = (favs.firstOrNull() ?: rest.firstOrNull())?.pkg ?: return@LaunchedEffect
         repeat(12) { runCatching { reqFor(target).requestFocus() }; delay(150) }
     }
-    val overlayOpen = showPanel || menuApp != null || showSettings || showDevices
+    val overlayOpen = menuApp != null || settingsOpen
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var lastRow by remember { mutableIntStateOf(0) }
     LaunchedEffect(homeSignal) { lastRow = 0 }
     val topMarginHolder = remember { intArrayOf(0) }   // set once the screen size is known
-    // Moving between Control Center and the Bluetooth card keeps an overlay open throughout, so claim focus explicitly.
-    LaunchedEffect(showPanel, showDevices) {
-        if (showPanel || showDevices) { delay(120); repeat(10) { if (runCatching { panelFirst.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
-    }
-    // Opening Launcher Settings from the Control Center (or returning from a text box) needs focus on the list again.
-    LaunchedEffect(showSettings, editField) {
-        if (showSettings && editField == null) { delay(80); repeat(10) { if (runCatching { panelFirst.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
-    }
     LaunchedEffect(overlayOpen) {
         if (overlayOpen) { repeat(20) { if (runCatching { panelFirst.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
         else if (apps != null) {
@@ -871,7 +864,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
             GlyphButton(Lucide.Bell, w, settled, onDown = backToTiles) {
                 launch(ctx, Intent("com.android.tv.action.OPEN_NOTIFICATIONS_PANEL").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            GlyphButton(Lucide.Settings, w, settled, onDown = backToTiles) { showDevices = false; showPanel = !showPanel }
+            GlyphButton(Lucide.Settings, w, settled, onDown = backToTiles) { settingsStack = if (settingsOpen) emptyList() else listOf(SPage.Hub) }
         }
 
         if (movingPkg != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = h * 0.06f)
@@ -883,41 +876,17 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
         }
 
         val a = apps
-        if (showPanel && a != null) GridPanel("Control Center", buildList {
-            add(PanelItem("Launcher", Lucide.SlidersHorizontal) { showPanel = false; showSettings = true })
-            if (bt.available) add(PanelItem("Bluetooth", Lucide.Bluetooth) { showPanel = false; showDevices = true })
-            a.byPkg["com.android.vending"]?.let { p ->
-                add(PanelItem("Get Apps", Lucide.ShoppingBag) { showPanel = false; launch(ctx, p.intent) })
-            }
-            a.settings.forEach { e -> add(PanelItem(e.label, settingsIcon(e.label)) {
-                showPanel = false; launch(ctx, e.intent)
-            }) }
-        }, w, h, panelFirst)
-
-        if (showDevices) DevicesModal(w, h, bt, audio, panelFirst, permSignal) { askPerm(bt.neededPermissions()) }
-
-        if (showSettings && editField == null) {
-            fun mask(v: String) = if (v.isBlank()) "Not set" else if (v.length <= 8) "Set" else "••••" + v.takeLast(4)
-            Panel("Launcher", listOf(
-                PanelItem("TMDB key", Lucide.Sparkles, mask(Cfg.tmdbKey)) { editField = "tmdb_key" },
-                PanelItem("Plex server", Lucide.HardDrive, Cfg.plexUrl.removePrefix("http://").ifBlank { "Not set" }) { editField = "plex_url" },
-                PanelItem("Reset Top Shelf", Lucide.ArrowLeftRight) { setShelf(FAVORITES.take(SHELF_SIZE)); showSettings = false },
-                PanelItem("Close", Lucide.X) { showSettings = false },
-            ), Alignment.Center, w, h, panelFirst, panelWidth = 0.38f)
-        }
-        editField?.let { field ->
-            TextEntry(
-                title = if (field == "tmdb_key") "TMDB API key" else "Plex server address",
-                hint = if (field == "tmdb_key") "Paste your key from themoviedb.org. Leave empty to turn artwork heroes off."
-                       else "For example 192.168.1.20:32400. Leave empty to turn Plex off.",
-                initial = if (field == "tmdb_key") Cfg.tmdbKey else Cfg.plexUrl, w = w, h = h,
-                onCancel = { editField = null },
-                onDone = { v ->
-                    Cfg.save(ctx, field, v); editField = null
-                    ratingCache.clear(); heroes.clear(); cfgVersion++
-                },
-            )
-        }
+        if (settingsOpen && a != null) SettingsHost(
+            w, h, settingsStack,
+            push = { settingsStack = settingsStack + it },
+            pop = { settingsStack = settingsStack.dropLast(1) },
+            popTo = { p -> val i = settingsStack.indexOf(p); if (i >= 0) settingsStack = settingsStack.take(i + 1) },
+            close = { settingsStack = emptyList() },
+            bt = bt, audio = audio, wifi = wifi, permTick = permSignal, askPerm = askPerm,
+            system = a.settings, store = a.byPkg["com.android.vending"], launch = { launch(ctx, it) },
+            onSaveField = { f, v -> Cfg.save(ctx, f, v); ratingCache.clear(); heroes.clear(); cfgVersion++ },
+            onResetShelf = { setShelf(FAVORITES.take(SHELF_SIZE)) },
+        )
 
         menuApp?.let { m ->
             val onShelf = m.pkg in shelf
@@ -984,41 +953,6 @@ private fun GlyphButton(icon: ImageVector, w: Dp, enabled: Boolean, onDown: () -
     }
 }
 
-/** tvOS Control Center style: a glass card holding a grid of rounded square tiles, icon over label. */
-@Composable
-private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, firstReq: FocusRequester) {
-    Box(Modifier.fillMaxSize().background(Ds.Scrim)) {
-        val shape = RoundedCornerShape(w.u(Ds.RCard))
-        val tile = w * 0.105f
-        val gap = w * 0.008f
-        Column(Modifier.align(Alignment.TopEnd).padding(top = h * 0.13f, end = w * 0.05f)
-            .clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape)
-            .padding(horizontal = w * 0.012f, vertical = w * 0.011f),
-            verticalArrangement = Arrangement.spacedBy(gap)) {
-            items.chunked(3).forEachIndexed { r, rowItems ->
-                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
-                    rowItems.forEachIndexed { c, e ->
-                        var f by remember { mutableStateOf(false) }
-                        val sc by animateFloatAsState(if (f) 1.06f else 1f, Snap, label = "gp")
-                        val tint = if (f) Color.Black else Color.White
-                        Column(Modifier.size(tile).graphicsLayer { scaleX = sc; scaleY = sc }
-                            .clip(RoundedCornerShape(w.u(Ds.RControl)))
-                            .background(if (f) Color(0xF5FFFFFF) else Color.White.copy(alpha = 0.09f))
-                            .then(if (r == 0 && c == 0) Modifier.focusRequester(firstReq) else Modifier)
-                            .onFocusChanged { f = it.isFocused }.okClick(e.onPick),
-                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            LIcon(e.icon, tint, w * 0.028f)
-                            Spacer(Modifier.height(w * 0.007f))
-                            BasicText(e.label, style = TextStyle(color = tint, fontSize = w.ty(Ds.Footnote),
-                                fontWeight = FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center), maxLines = 2)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 internal fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp, h: Dp, firstReq: FocusRequester, anchor: Rect? = null, panelWidth: Float = 0.29f) {
     Box(Modifier.fillMaxSize().background(Ds.Scrim)) {
@@ -1063,38 +997,6 @@ internal fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: D
                         color = if (f) Color.Black.copy(alpha = 0.55f) else Ds.TextMuted, fontSize = w.ty(Ds.Footnote)), maxLines = 1,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
-            }
-        }
-    }
-}
-
-/** A single text box in a glass card. Enter / the keyboard's Done saves; Back (handled by the caller) cancels. */
-@Composable
-private fun TextEntry(title: String, hint: String, initial: String, w: Dp, h: Dp, onCancel: () -> Unit, onDone: (String) -> Unit) {
-    var text by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(initial, androidx.compose.ui.text.TextRange(initial.length))) }
-    val req = remember { FocusRequester() }
-    val kb = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { delay(150); runCatching { req.requestFocus() }; kb?.show() }
-    Box(Modifier.fillMaxSize().background(Ds.Scrim), contentAlignment = Alignment.TopCenter) {
-        val shape = RoundedCornerShape(w.u(Ds.RCard))
-        Column(Modifier.padding(top = h * 0.14f).width(w * 0.5f).clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape)
-            .padding(w * 0.02f), verticalArrangement = Arrangement.spacedBy(w * 0.01f)) {
-            BasicText(title.uppercase(), style = TextStyle(color = Color.White.copy(alpha = 0.5f), fontSize = w.ty(Ds.Caption),
-                fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(w.u(Ds.RField))).background(Color.White.copy(alpha = 0.1f))
-                .padding(horizontal = w * 0.012f, vertical = w * 0.009f)) {
-                androidx.compose.foundation.text.BasicTextField(
-                    value = text, onValueChange = { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth().focusRequester(req),
-                    textStyle = TextStyle(color = Color.White, fontSize = w.ty(Ds.Headline), fontWeight = FontWeight.Medium),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { onDone(text.text) }),
-                )
-            }
-            BasicText(hint, style = TextStyle(color = Color.White.copy(alpha = 0.6f), fontSize = w.ty(Ds.Footnote)))
-            Row(Modifier.padding(top = w.u(Ds.S2)), horizontalArrangement = Arrangement.spacedBy(w.u(Ds.S3))) {
-                PillButton("Cancel", w, primary = false, onClick = onCancel)
-                PillButton("Save", w, onClick = { onDone(text.text) })
             }
         }
     }

@@ -50,9 +50,9 @@ Scroll down and the hero rises out of view while the rest of your apps glide up 
 
 <br>
 
-## Control Center
+## Settings in one widget
 
-Everything you reach for, one button away. Network, sound, storage, all settings and the Play Store live in a single glass panel at the top right, laid out like the tvOS Control Center.
+Everything you reach for, one button away. Volume, sound output, Wi-Fi, Bluetooth and launcher options live in a single glass panel at the top right. It moves between pages with a Back arrow, resizes to fit, and confirms inside the same panel before anything destructive.
 
 <p align="center">
   <img src="docs/images/control-center.jpg" width="100%" alt="The Control Center panel open over the home screen">
@@ -82,7 +82,7 @@ Hold **OK** on any app. A menu opens right beside it so you can move it, pin it 
 | **Navigation** | Back stays on Home. OK launches. Hold OK or Menu edits |
 | **Motion** | Spring physics throughout, with one soft glide between shelf and grid |
 | **Icons** | [Lucide](https://lucide.dev), drawn as native vectors |
-| **Bluetooth & Sound** | Pair, unpair, connect and scan for devices, change volume and where sound plays, all inside the Control Center |
+| **Bluetooth & Sound** | Pair, unpair, connect and scan for devices, change volume and where sound plays, all inside one Settings widget |
 | **Launcher Settings** | Set your TMDB key and Plex server on the TV, no rebuild |
 | **Safe by default** | Hero content limited to G, PG, TV-Y, TV-G and TV-PG |
 
@@ -132,7 +132,7 @@ adb shell pm enable com.google.android.tvlauncher
 
 <br>
 
-**On the TV:** open the Control Center (gear, top right) and choose **Launcher Settings** to enter your TMDB key and Plex address with the remote and on-screen keyboard. They are saved on the device and apply immediately, no rebuild needed.
+**On the TV:** open Settings (the gear, top right) and choose **Launcher** to enter your TMDB key and Plex address with the remote and on-screen keyboard. They are saved on the device and apply immediately, no rebuild needed.
 
 **At build time:** copy `config.properties.example` to `config.properties`. The file is git-ignored; never commit it. Values set on the TV take priority over it.
 
