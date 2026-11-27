@@ -540,12 +540,9 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
     val restRows = remember(rest) { rest.chunked(GRID_COLUMNS) }
     fun setShelf(n: List<String>) { shelf = n; saveShelf(ctx, n) }
 
-    // An uninstalled app must not keep a ghost slot on the top shelf.
-    LaunchedEffect(apps) {
-        val a = apps ?: return@LaunchedEffect
-        val kept = shelf.filter { it in a.byPkg }
-        if (kept.size != shelf.size) setShelf(kept)
-    }
+    // The saved shelf is never pruned automatically: while an app updates Android briefly reports it as removed, and
+    // dropping it then would lose your layout. Missing apps simply aren't drawn (favs) and return to their slot.
+    fun installedShelf() = shelf.filter { it in byPkg }
 
     // Per-app top-shelf content, refreshed every time you come back Home.
     val heroes = remember { mutableStateMapOf<String, List<HeroItem>>() }
@@ -594,12 +591,43 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
     val tileReq = remember { HashMap<String, FocusRequester>() }
     val reqFor: (String) -> FocusRequester = remember { { p -> tileReq.getOrPut(p) { FocusRequester() } } }
     // Home is the root: Back must never leave it or flip to another launcher.
-    BackHandler(enabled = true) { if (menuApp != null) menuApp = null else showPanel = false }
+    // Move mode: the picked tile is lifted and follows Left/Right; OK drops it, Back puts everything back.
+    var movingPkg by remember { mutableStateOf<String?>(null) }
+    var moveOrigin by remember { mutableStateOf<List<String>>(emptyList()) }
+    fun stepMove(d: Int) {
+        val p = movingPkg ?: return
+        val i = shelf.indexOf(p); val j = i + d
+        if (i < 0 || j !in shelf.indices) return
+        shelf = shelf.toMutableList().also { it.removeAt(i); it.add(j, p) }    // not saved until dropped
+    }
+    fun endMove(save: Boolean) {
+        if (save) saveShelf(ctx, shelf) else shelf = moveOrigin
+        movingPkg = null
+    }
+    BackHandler(enabled = true) { if (movingPkg != null) endMove(false) else if (menuApp != null) menuApp = null else showPanel = false }
+    LaunchedEffect(shelf) { movingPkg?.let { runCatching { reqFor(it).requestFocus() } } }
 
     var focused by remember { mutableStateOf<AppEntry?>(null) }
     // Top-right buttons only become focusable once a tile has focus, so startup can never land on them.
     val settled = focused != null
-    val items = focused?.let { heroes[it.pkg] }.orEmpty()
+    // Apps with no hero of their own (no key, no feed) get a bundled gradient wallpaper instead of a blank banner, one per app.
+    val defaultArt = remember { mutableStateListOf<ImageBitmap>() }
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            listOf(R.drawable.hero_dusk, R.drawable.hero_ocean, R.drawable.hero_ember, R.drawable.hero_aurora).forEach { id ->
+                runCatching { BitmapFactory.decodeResource(ctx.resources, id).asImageBitmap() }.getOrNull()?.let { defaultArt.add(it) }
+            }
+        }
+    }
+    var heroGrace by remember { mutableStateOf(false) }       // give real heroes a moment to load before showing the default
+    LaunchedEffect(apps) { if (apps != null) { delay(3500); heroGrace = true } }
+    val items = focused?.let { f ->
+        heroes[f.pkg] ?: run {
+            val expects = (f.pkg in TMDB_PROVIDERS && BuildConfig.TMDB_KEY.isNotBlank()) || (f.pkg == PLEX_PKG && BuildConfig.PLEX_URL.isNotBlank())
+            if (defaultArt.isEmpty() || (expects && !heroGrace)) null
+            else listOf(HeroItem("", f.label, "", defaultArt[(f.pkg.hashCode() and 0x7fffffff) % defaultArt.size], true, f.accent, null))
+        }
+    }.orEmpty()
     var heroIndex by remember { mutableIntStateOf(0) }
     var heroFocused by remember { mutableStateOf(false) }
     LaunchedEffect(focused?.pkg) { heroIndex = 0 }
@@ -647,7 +675,18 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
     }
 
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Bg)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Bg).onPreviewKeyEvent { e ->
+        if (movingPkg == null) return@onPreviewKeyEvent false
+        // While moving, this handler owns the remote: nothing reaches the tiles.
+        val k = e.nativeKeyEvent.keyCode
+        if (e.type == KeyEventType.KeyDown) when (k) {
+            AKeyEvent.KEYCODE_DPAD_LEFT -> stepMove(-1)
+            AKeyEvent.KEYCODE_DPAD_RIGHT -> stepMove(1)
+            AKeyEvent.KEYCODE_DPAD_CENTER, AKeyEvent.KEYCODE_ENTER, AKeyEvent.KEYCODE_NUMPAD_ENTER ->
+                if (e.nativeKeyEvent.repeatCount == 0) endMove(true)
+        }
+        k != AKeyEvent.KEYCODE_BACK     // Back still reaches BackHandler, which cancels
+    }) {
         val w = maxWidth; val h = maxHeight
         val topMarginPx = with(density) { (h * 0.12f).roundToPx() }
         topMarginHolder[0] = topMarginPx
@@ -662,6 +701,15 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
                 scope.launch { colState.glideTo(if (row == 0) 0 else row + 1, if (row == 0) 0 else topMarginPx) }
             }
         } }
+        val backToTiles: () -> Unit = {
+            val pkg = focused?.pkg ?: (favs.firstOrNull() ?: rest.firstOrNull())?.pkg
+            if (pkg != null) scope.launch {
+                val row = if (pkg in shelf) 0 else restRows.indexOfFirst { r -> r.any { it.pkg == pkg } } + 1
+                if (row == 0) colState.scrollToItem(0) else if (row > 0) colState.scrollToItem(row + 1, -topMarginPx)
+                lastRow = row.coerceAtLeast(0)
+                repeat(5) { if (runCatching { reqFor(pkg).requestFocus() }.getOrDefault(false)) return@launch; delay(60) }
+            }
+        }
         val onMenu: (AppEntry, Rect) -> Unit = remember { { a, r -> menuAnchor = r; menuApp = a; restoreOverride = a.pkg } }  // remembered now: the system may move focus before the menu closes
         val tileW = w * 0.14f          // bottom grid: 6 per row
         val shelfW = w * 0.1695f       // top shelf: 5 larger blocks
@@ -728,7 +776,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
                 }
                 if (apps != null) {
                     // ---- Top shelf: 5 large, customisable blocks
-                    item { Shelf(favs, shelfW, w, h, reqFor, onFocus, onMenu, ctx) }
+                    item { Shelf(favs, shelfW, w, h, reqFor, onFocus, onMenu, ctx, movingPkg) }
                     // ---- Everything else: 6 per row
                     restRows.forEachIndexed { k, chunk ->
                         item { GridRow(chunk, tileW, w, h, k + 1, reqFor, onFocus, onMenu, ctx) }
@@ -753,16 +801,24 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         Row(Modifier.align(Alignment.TopEnd).padding(top = h * 0.04f, end = w * 0.05f),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(w * 0.012f)) {
             Clock(w)
-            GlyphButton(Lucide.Search, w, settled) {
+            GlyphButton(Lucide.Search, w, settled, onDown = backToTiles) {
                 launch(ctx, Intent("android.search.action.GLOBAL_SEARCH").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            GlyphButton(Lucide.Mic, w, settled) {
+            GlyphButton(Lucide.Mic, w, settled, onDown = backToTiles) {
                 launch(ctx, Intent(Intent.ACTION_ASSIST).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            GlyphButton(Lucide.Bell, w, settled) {
+            GlyphButton(Lucide.Bell, w, settled, onDown = backToTiles) {
                 launch(ctx, Intent("com.android.tv.action.OPEN_NOTIFICATIONS_PANEL").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            GlyphButton(Lucide.Settings, w, settled) { showPanel = !showPanel }
+            GlyphButton(Lucide.Settings, w, settled, onDown = backToTiles) { showPanel = !showPanel }
+        }
+
+        if (movingPkg != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = h * 0.06f)
+            .clip(RoundedCornerShape(50)).background(Color(0xFF1C1C1E).copy(alpha = 0.92f))
+            .border(w * 0.0005f, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+            .padding(horizontal = w * 0.02f, vertical = w * 0.008f)) {
+            BasicText("←  →  Move        OK  Drop        Back  Cancel", style = TextStyle(color = Color.White,
+                fontSize = (w.value * 0.0125f).sp, fontWeight = FontWeight.Medium))
         }
 
         val a = apps
@@ -780,10 +836,11 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
             val i = shelf.indexOf(m.pkg)
             val list = buildList {
                 if (!onShelf) add(PanelItem("Add to Top Shelf", Lucide.Pin) {
-                    setShelf(if (shelf.size >= SHELF_SIZE) shelf.dropLast(1) + m.pkg else shelf + m.pkg); menuApp = null
+                    val vis = installedShelf(); setShelf(if (vis.size >= SHELF_SIZE) vis.dropLast(1) + m.pkg else vis + m.pkg); menuApp = null
                 })
-                if (onShelf && i > 0) add(PanelItem("Move Left", Lucide.ArrowLeft) { setShelf(shelf.toMutableList().also { l -> l.removeAt(i); l.add(i - 1, m.pkg) }); menuApp = null })
-                if (onShelf && i < shelf.lastIndex) add(PanelItem("Move Right", Lucide.ArrowRight) { setShelf(shelf.toMutableList().also { l -> l.removeAt(i); l.add(i + 1, m.pkg) }); menuApp = null })
+                if (onShelf && favs.size > 1) add(PanelItem("Move", Lucide.ArrowLeftRight) {
+                    moveOrigin = shelf; shelf = installedShelf(); movingPkg = m.pkg; menuApp = null
+                })
                 if (onShelf) add(PanelItem("Remove from Top Shelf", Lucide.CircleMinus) {
                     restoreOverride = shelf.getOrNull(i + 1) ?: shelf.getOrNull(i - 1)
                     setShelf(shelf - m.pkg); menuApp = null
@@ -822,13 +879,18 @@ private fun Modifier.okClick(onClick: () -> Unit): Modifier = this
     .clickable(onClick = onClick)
 
 @Composable
-private fun GlyphButton(icon: ImageVector, w: Dp, enabled: Boolean, onClick: () -> Unit) {
+private fun GlyphButton(icon: ImageVector, w: Dp, enabled: Boolean, onDown: () -> Unit = {}, onClick: () -> Unit) {
     var f by remember { mutableStateOf(false) }
     val s by animateFloatAsState(if (f) 1.12f else 1f, Snap, label = "gb")
     Box(Modifier.size(w * 0.034f).graphicsLayer { scaleX = s; scaleY = s }.clip(CircleShape)
         .background(if (f) Color.White else Color.White.copy(alpha = 0.14f))
         .border(w * 0.0006f, Color.White.copy(alpha = if (f) 0f else 0.16f), CircleShape)
-        .onFocusChanged { f = it.isFocused }.then(if (enabled) Modifier.okClick(onClick) else Modifier),
+        .onFocusChanged { f = it.isFocused }
+        .onPreviewKeyEvent { e ->
+            // Down always returns to the shelf/grid; the default focus search can't find a way out of the top bar.
+            if (e.nativeKeyEvent.keyCode == AKeyEvent.KEYCODE_DPAD_DOWN) { if (e.type == KeyEventType.KeyDown) onDown(); true } else false
+        }
+        .then(if (enabled) Modifier.okClick(onClick) else Modifier),
         contentAlignment = Alignment.Center) {
         LIcon(icon, if (f) Color.Black else Color.White, w * 0.0165f)
     }
@@ -971,12 +1033,13 @@ private fun Clock(w: Dp) {
 private fun Shelf(
     apps: List<AppEntry>, tileW: Dp, w: Dp, h: Dp,
     reqFor: (String) -> FocusRequester, onFocus: (AppEntry?, Int) -> Unit, onMenu: (AppEntry, Rect) -> Unit, ctx: Context,
+    movingPkg: String? = null,
 ) {
     // Fixed slots (no horizontal scrolling): large blocks, always in view. key() keeps each tile's state with its app
     // when the order changes.
     Row(Modifier.padding(horizontal = w * 0.05f, vertical = h * 0.03f), horizontalArrangement = Arrangement.spacedBy(tileW * 0.09f)) {
         apps.forEach { app ->
-            key(app.pkg) { Tile(app, tileW, reqFor(app.pkg), { a -> onFocus(a, 0) }, { r -> onMenu(app, r) }) { launch(ctx, app.intent) } }
+            key(app.pkg) { Tile(app, tileW, reqFor(app.pkg), { a -> onFocus(a, 0) }, { r -> onMenu(app, r) }, moving = app.pkg == movingPkg) { launch(ctx, app.intent) } }
         }
     }
 }
@@ -996,13 +1059,13 @@ private fun GridRow(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Tile(app: AppEntry, tileW: Dp, req: FocusRequester, onFocus: (AppEntry?) -> Unit, onLongClick: (Rect) -> Unit, onClick: () -> Unit) {
+private fun Tile(app: AppEntry, tileW: Dp, req: FocusRequester, onFocus: (AppEntry?) -> Unit, onLongClick: (Rect) -> Unit, moving: Boolean = false, onClick: () -> Unit) {
     val view = LocalView.current
     var hasFocus by remember { mutableStateOf(false) }
     var longFired by remember { mutableStateOf(false) }
     val downSeen = remember { booleanArrayOf(false) }      // a key-up only counts if this tile saw the matching key-down
     val bounds = remember { arrayOf(Rect.Zero) }            // where this tile is on screen, for the anchored menu
-    val scale by animateFloatAsState(if (hasFocus) 1.14f else 1f, Snap, label = "scale")
+    val scale by animateFloatAsState(if (moving) 1.24f else if (hasFocus) 1.14f else 1f, Snap, label = "scale")
     val lift by animateFloatAsState(if (hasFocus) 1f else 0f, spring(stiffness = Spring.StiffnessMedium), label = "lift")
     val shape = RoundedCornerShape(tileW * 0.07f)
     val tileH = tileW * 9f / 16f
@@ -1019,6 +1082,7 @@ private fun Tile(app: AppEntry, tileW: Dp, req: FocusRequester, onFocus: (AppEnt
                 }
                 .clip(shape)
                 .background(if (app.art == null) app.accent else app.accent.copy(alpha = 0.35f).compositeOverBlack())
+                .then(if (moving) Modifier.border(tileW * 0.014f, Color.White, shape) else Modifier)
                 .onGloballyPositioned { bounds[0] = it.boundsInRoot() }
                 .focusRequester(req)
                 .onFocusChanged { hasFocus = it.isFocused; if (it.isFocused) { onFocus(app); view.playSoundEffect(android.view.SoundEffectConstants.NAVIGATION_RIGHT) } }
