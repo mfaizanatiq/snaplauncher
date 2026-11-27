@@ -77,7 +77,7 @@ Hold **OK** on any app. A menu opens right beside it so you can move it, pin it 
 | **Top shelf** | Five large, customisable blocks in the lower third |
 | **App grid** | Six per row, one continuous scroll, NEW badges for 48 hours |
 | **Heroes** | Per-app banners with a carousel, from TMDB or your own Plex server |
-| **Control Center** | tvOS-style grid for quick settings and notifications |
+| **Settings** | One widget for volume, sound output, Wi-Fi, Bluetooth and launcher options |
 | **Search and voice** | One-press Google search and Assistant from the top bar |
 | **Navigation** | Back stays on Home. OK launches. Hold OK or Menu edits |
 | **Motion** | Spring physics throughout, with one soft glide between shelf and grid |
