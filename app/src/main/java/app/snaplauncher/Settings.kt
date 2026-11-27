@@ -396,6 +396,7 @@ internal fun SettingsHost(
                         alert = AlertSpec("Reset top shelf?", "Your top shelf goes back to the default apps and order.", "Reset") { onResetShelf(); note = "Top shelf reset" }
                     } }
                 note?.let { n -> item { SNote(n, w) } }
+                item { SNote("Artwork and ratings come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.", w) }
             }
 
             is SPage.Edit -> {

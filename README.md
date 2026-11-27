@@ -376,7 +376,7 @@ Yes. Set your Plex address in Settings → Launcher and the Plex hero shows fami
   This product uses the TMDB API but is not endorsed or certified by TMDB. Full notices in <a href="NOTICE.md">NOTICE.md</a>.
 </p>
 
-<p align="center"><sub>SnapLauncher is an independent project and is not affiliated with or endorsed by Apple, Netflix, Plex, Amazon, Google or NVIDIA. All product names and logos are trademarks of their respective owners. Screenshots show apps and artwork running on a demo build for illustration. Network and Bluetooth names in them are sample data.</sub></p>
+<p align="center"><sub>SnapLauncher is an independent, unofficial project and is not affiliated with, sponsored by or endorsed by Apple, Google, NVIDIA, Netflix, Plex, Amazon, Spotify or any other company named here. All product names, logos and artwork are trademarks or property of their respective owners and appear only to show what the launcher works with. Screenshots come from a demo build, and the network and Bluetooth names in them are sample data. The software is provided "as is", without warranty, and you use it at your own risk. Owners who want something changed or removed can open an issue. See <a href="NOTICE.md">NOTICE.md</a> for full notices.</sub></p>
 
 <br>
 

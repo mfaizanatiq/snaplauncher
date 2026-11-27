@@ -28,7 +28,24 @@ title artwork are supplied by the apps and by TMDB and are reproduced only to de
 no personal data.
 
 ## Trademarks
-Apple, Apple TV and tvOS are trademarks of Apple Inc. Netflix, Prime Video, Plex, YouTube and the other
-service names are trademarks of their respective owners. This project is an independent, unofficial launcher
-inspired by the tvOS home screen and is not affiliated with or endorsed by any of them. App artwork is read
-from the apps installed on your own device at runtime; none is bundled here.
+Apple, Apple TV and tvOS are trademarks of Apple Inc. Android, Android TV, Google, Google Play, Google Assistant and
+YouTube are trademarks of Google LLC. NVIDIA and SHIELD are trademarks of NVIDIA Corporation. Netflix, Prime Video,
+Plex, Spotify, VLC and the other service and app names shown in screenshots are trademarks of their respective
+owners. This project is an independent, unofficial launcher inspired by the tvOS home screen and is not affiliated
+with, sponsored by or endorsed by any of them. Names are used only to say what the launcher works with. App artwork is
+read from the apps installed on your own device at runtime; none is bundled here.
+
+## Third-party content
+Movie and show artwork, titles and ratings shown in heroes come from TMDB and the apps' owners, who keep all rights
+to them. They are not part of this project's licence. The MIT licence covers SnapLauncher's own source code and
+original assets only.
+
+## No warranty
+SnapLauncher is provided "as is", without warranty of any kind (see LICENSE). It changes how your TV starts, can turn
+off the stock launcher for your user, and can pair, unpair and disconnect Bluetooth devices. You use it at your own
+risk. Keep ADB access working before disabling the stock launcher, and note that unpairing a device removes it from
+your TV until you pair it again.
+
+## Rights holders
+If you own something shown or referenced in this repository and want it changed or removed, open an issue and it will
+be dealt with promptly.
