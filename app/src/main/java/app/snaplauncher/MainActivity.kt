@@ -651,7 +651,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
     }
     BackHandler(enabled = true) {
         if (movingPkg != null) endMove(false) else if (editField != null) editField = null
-        else if (showSettings) showSettings = false else if (showDevices) showDevices = false else if (menuApp != null) menuApp = null else showPanel = false
+        else if (showSettings) showSettings = false else if (showDevices) { showDevices = false; showPanel = true } else if (menuApp != null) menuApp = null else showPanel = false
     }
     LaunchedEffect(shelf) { movingPkg?.let { runCatching { reqFor(it).requestFocus() } } }
 
@@ -710,6 +710,10 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
     var lastRow by remember { mutableIntStateOf(0) }
     LaunchedEffect(homeSignal) { lastRow = 0 }
     val topMarginHolder = remember { intArrayOf(0) }   // set once the screen size is known
+    // Moving between Control Center and the Bluetooth card keeps an overlay open throughout, so claim focus explicitly.
+    LaunchedEffect(showPanel, showDevices) {
+        if (showPanel || showDevices) { delay(120); repeat(10) { if (runCatching { panelFirst.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
+    }
     // Opening Launcher Settings from the Control Center (or returning from a text box) needs focus on the list again.
     LaunchedEffect(showSettings, editField) {
         if (showSettings && editField == null) { delay(80); repeat(10) { if (runCatching { panelFirst.requestFocus() }.getOrDefault(false)) return@LaunchedEffect; delay(50) } }
@@ -867,7 +871,6 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
             GlyphButton(Lucide.Bell, w, settled, onDown = backToTiles) {
                 launch(ctx, Intent("com.android.tv.action.OPEN_NOTIFICATIONS_PANEL").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            if (bt.available) GlyphButton(if (bt.paired.any { it.connected }) Lucide.BluetoothConnected else Lucide.Bluetooth, w, settled, onDown = backToTiles) { showPanel = false; showDevices = !showDevices }
             GlyphButton(Lucide.Settings, w, settled, onDown = backToTiles) { showDevices = false; showPanel = !showPanel }
         }
 
@@ -882,6 +885,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (
         val a = apps
         if (showPanel && a != null) GridPanel("Control Center", buildList {
             add(PanelItem("Launcher Settings", Lucide.SlidersHorizontal) { showPanel = false; showSettings = true })
+            if (bt.available) add(PanelItem("Bluetooth & Sound", Lucide.Bluetooth) { showPanel = false; showDevices = true })
             a.byPkg["com.android.vending"]?.let { p ->
                 add(PanelItem("Get Apps", Lucide.ShoppingBag) { showPanel = false; launch(ctx, p.intent) })
             }

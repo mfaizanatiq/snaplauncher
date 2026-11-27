@@ -82,7 +82,7 @@ Hold **OK** on any app. A menu opens right beside it so you can move it, pin it 
 | **Navigation** | Back stays on Home. OK launches. Hold OK or Menu edits |
 | **Motion** | Spring physics throughout, with one soft glide between shelf and grid |
 | **Icons** | [Lucide](https://lucide.dev), drawn as native vectors |
-| **Bluetooth & Sound** | Pair, unpair, connect and scan for devices, change volume and where sound plays, from the top bar |
+| **Bluetooth & Sound** | Pair, unpair, connect and scan for devices, change volume and where sound plays, all inside the Control Center |
 | **Launcher Settings** | Set your TMDB key and Plex server on the TV, no rebuild |
 | **Safe by default** | Hero content limited to G, PG, TV-Y, TV-G and TV-PG |
 

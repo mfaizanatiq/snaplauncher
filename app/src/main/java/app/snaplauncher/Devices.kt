@@ -88,6 +88,30 @@ private fun SectionLabel(text: String, w: Dp) =
     BasicText(text.uppercase(), Modifier.padding(start = w.u(Ds.S4), top = w.u(Ds.S4), bottom = w.u(Ds.S1)), style = TextStyle(
         color = Ds.TextFaint, fontSize = w.ty(Ds.Caption), fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp), maxLines = 1)
 
+private fun category(d: BtDev) = when (d.kind) {
+    BtKind.Audio -> "Headphones"; BtKind.Speaker -> "Speakers"; BtKind.Input, BtKind.Keyboard -> "Controllers"
+    BtKind.Phone -> "Phones"; BtKind.Other -> "Other"
+}
+private val categoryOrder = listOf("Headphones", "Speakers", "Controllers", "Phones", "Other")
+
+/** A filter chip: solid white when selected, glass otherwise, lifted when focused. */
+@Composable
+private fun FilterPill(label: String, count: Int, selected: Boolean, w: Dp, onClick: () -> Unit) {
+    var f by remember { mutableStateOf(false) }
+    val sc by animateFloatAsState(if (f) 1.06f else 1f, Snap, label = "fpill")
+    val light = selected || f
+    Row(Modifier.graphicsLayer { scaleX = sc; scaleY = sc }.clip(RoundedCornerShape(50))
+        .background(if (selected) Color.White else if (f) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.12f))
+        .onFocusChanged { f = it.isFocused }.okClick(onClick)
+        .padding(horizontal = w.u(Ds.S4), vertical = w.u(Ds.S2)), verticalAlignment = Alignment.CenterVertically) {
+        BasicText(label, style = TextStyle(color = if (light) Color.Black else Color.White, fontSize = w.ty(Ds.Footnote), fontWeight = FontWeight.SemiBold), maxLines = 1)
+        if (count > 0) {
+            Spacer(Modifier.width(w.u(Ds.S2)))
+            BasicText("$count", style = TextStyle(color = if (light) Color.Black.copy(alpha = 0.5f) else Ds.TextMuted, fontSize = w.ty(Ds.Footnote), fontWeight = FontWeight.Medium))
+        }
+    }
+}
+
 /**
  * Bluetooth and sound in one glass card under the top-right buttons: volume, where sound plays, pair / unpair /
  * connect devices and scan for new ones.
@@ -102,6 +126,12 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
     val rowReq = remember { HashMap<String, FocusRequester>() }
     fun reqFor(k: String) = rowReq.getOrPut(k) { FocusRequester() }
     var lastKey by remember { mutableStateOf("volume") }
+    var filter by remember { mutableStateOf("All") }
+    val anyConnected = bt.paired.any { it.connected }
+    val filters = buildList { add("All"); if (anyConnected) add("Connected"); addAll(categoryOrder.filter { c -> bt.paired.any { category(it) == c } }) }
+    if (filter !in filters) filter = "All"
+    val shown = bt.paired.filter { filter == "All" || (filter == "Connected" && it.connected) || category(it) == filter }
+        .sortedWith(compareByDescending<BtDev> { it.connected }.thenBy { categoryOrder.indexOf(category(it)) }.thenBy { it.name.lowercase() })
     val sheetOpen = sheet != null || outputSheet
     BackHandler(enabled = sheetOpen) { sheet = null; outputSheet = false }
     LaunchedEffect(sheetOpen) {
@@ -113,7 +143,7 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
         val shape = RoundedCornerShape(w.u(Ds.RCard))
         Column(Modifier.align(Alignment.TopEnd).padding(top = h * 0.13f, end = w * 0.05f).width(w * 0.36f)
             .clip(shape).background(Ds.Surface).border(w * 0.0005f, Ds.Hairline, shape).padding(w.u(Ds.S3))) {
-            BasicText("BLUETOOTH & SOUND", Modifier.padding(start = w.u(Ds.S4), top = w.u(Ds.S2), bottom = w.u(Ds.S1)), style = TextStyle(
+            BasicText("SETTINGS  ›  BLUETOOTH & SOUND", Modifier.padding(start = w.u(Ds.S4), top = w.u(Ds.S2), bottom = w.u(Ds.S1)), style = TextStyle(
                 color = Color.White.copy(alpha = 0.5f), fontSize = w.ty(Ds.Caption), fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp))
             LazyColumn(Modifier.heightIn(max = h * 0.66f), verticalArrangement = Arrangement.spacedBy(w.u(Ds.S1))) {
                 item {
@@ -162,11 +192,20 @@ internal fun DevicesModal(w: Dp, h: Dp, bt: BtController, audio: AudioCtl, first
                 }
                 if (bt.on) {
                     item { SectionLabel("My devices", w) }
+                    if (bt.paired.size > 1) item {
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(w.u(Ds.S2)),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = w.u(Ds.S3), vertical = w.u(Ds.S2))) {
+                            items(filters, key = { it }) { fl ->
+                                val n = when (fl) { "All" -> bt.paired.size; "Connected" -> bt.paired.count { it.connected }; else -> bt.paired.count { category(it) == fl } }
+                                FilterPill(fl, n, fl == filter, w) { filter = fl }
+                            }
+                        }
+                    }
                     if (bt.paired.isEmpty()) item {
                         BasicText("Nothing paired yet", Modifier.padding(start = w.u(Ds.S4), bottom = w.u(Ds.S2)),
                             style = TextStyle(color = Ds.TextMuted, fontSize = w.ty(Ds.Footnote)))
                     }
-                    items(bt.paired, key = { "p" + it.addr }) { d ->
+                    items(shown, key = { "p" + it.addr }) { d ->
                         DeviceRow(iconFor(d.kind), d.name, if (d.pairing) "Pairing…" else if (d.connected) "Connected" else "Paired", w,
                             modifier = Modifier.focusRequester(reqFor(d.addr)).onFocusChanged { if (it.isFocused) lastKey = d.addr },
                             trailing = if (d.connected) { f -> LIcon(Lucide.Check, if (f) Color.Black else Color.White, w.u(0.0125f)) } else null,
