@@ -160,7 +160,7 @@ private fun saveShelf(ctx: Context, order: List<String>) =
     ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("shelf", order.joinToString(",")).apply()
 
 private val Bg = Color(0xFF08080B)
-private val Snap = spring<Float>(dampingRatio = 0.78f, stiffness = 1100f)
+internal val Snap = spring<Float>(dampingRatio = 0.78f, stiffness = 1100f)
 
 @OptIn(ExperimentalFoundationApi::class)
 private val CenterSpec = object : BringIntoViewSpec {
@@ -172,6 +172,8 @@ private val CenterSpec = object : BringIntoViewSpec {
 class MainActivity : ComponentActivity() {
     private var homeSignal by mutableIntStateOf(0)
     private var reloadSignal by mutableIntStateOf(0)
+    private var permSignal by mutableIntStateOf(0)
+    private val permLauncher = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { permSignal++ }
     private val pkgReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) { reloadSignal++ }
     }
@@ -183,7 +185,7 @@ class MainActivity : ComponentActivity() {
             addAction(Intent.ACTION_PACKAGE_ADDED); addAction(Intent.ACTION_PACKAGE_REMOVED)
             addAction(Intent.ACTION_PACKAGE_REPLACED); addDataScheme("package")
         })
-        setContent { Home(homeSignal, reloadSignal) }
+        setContent { Home(homeSignal, reloadSignal, permSignal) { permLauncher.launch(it) } }
     }
 
     override fun onResume() {
@@ -305,7 +307,7 @@ private fun requestProgramInit(ctx: Context) {
  * Corners: cards/modals RCard, control tiles RControl, text fields RField; buttons and rows are full pills.
  * Spacing ladder: S1 5, S2 10, S3 14, S4 19, S5 29, S6 38.
  */
-private object Ds {
+internal object Ds {
     const val Caption = 0.0095f; const val Footnote = 0.0108f; const val Body = 0.0128f
     const val Headline = 0.0145f; const val Title = 0.016f; const val Display = 0.040f
     const val RCard = 0.016f; const val RControl = 0.014f; const val RField = 0.008f
@@ -316,8 +318,8 @@ private object Ds {
     val TextMuted = Color.White.copy(alpha = 0.6f)
     val TextFaint = Color.White.copy(alpha = 0.45f)
 }
-private fun Dp.ty(f: Float) = (value * f).sp      // type size from the scale
-private fun Dp.u(f: Float): Dp = this * f           // length from the scale
+internal fun Dp.ty(f: Float) = (value * f).sp      // type size from the scale
+internal fun Dp.u(f: Float): Dp = this * f           // length from the scale
 
 private object Cfg {
     @Volatile var tmdbKey: String = BuildConfig.TMDB_KEY
@@ -538,10 +540,10 @@ private fun launch(ctx: Context, vararg intents: Intent?) {
 
 // ---------------------------------------------------------------- UI
 
-private class PanelItem(val label: String, val icon: ImageVector, val onPick: () -> Unit)
+internal class PanelItem(val label: String, val icon: ImageVector, val onPick: () -> Unit)
 
 @Composable
-private fun LIcon(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier) =
+internal fun LIcon(icon: ImageVector, tint: Color, size: Dp, modifier: Modifier = Modifier) =
     Image(rememberVectorPainter(icon), null, modifier.size(size), colorFilter = ColorFilter.tint(tint))
 
 private fun settingsIcon(label: String): ImageVector = when (label) {
@@ -559,7 +561,7 @@ private val NoScrollSpec = object : BringIntoViewSpec {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Home(homeSignal: Int, reloadSignal: Int) {
+private fun Home(homeSignal: Int, reloadSignal: Int, permSignal: Int, askPerm: (Array<String>) -> Unit) {
     val ctx = LocalContext.current
     var apps by remember { mutableStateOf<Apps?>(null) }
     LaunchedEffect(reloadSignal) { apps = loadApps(ctx) }
@@ -624,6 +626,9 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
     var showPanel by remember { mutableStateOf(false) }
     var menuApp by remember { mutableStateOf<AppEntry?>(null) }
     var showSettings by remember { mutableStateOf(false) }
+    var showDevices by remember { mutableStateOf(false) }
+    val bt = remember { BtController(ctx) }
+    val audio = remember { AudioCtl(ctx) }
     var editField by remember { mutableStateOf<String?>(null) }    // "tmdb_key" or "plex_url" while its text box is open
     var menuAnchor by remember { mutableStateOf<Rect?>(null) }
     var restoreOverride by remember { mutableStateOf<String?>(null) }   // which tile gets focus when a menu closes
@@ -646,7 +651,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
     }
     BackHandler(enabled = true) {
         if (movingPkg != null) endMove(false) else if (editField != null) editField = null
-        else if (showSettings) showSettings = false else if (menuApp != null) menuApp = null else showPanel = false
+        else if (showSettings) showSettings = false else if (showDevices) showDevices = false else if (menuApp != null) menuApp = null else showPanel = false
     }
     LaunchedEffect(shelf) { movingPkg?.let { runCatching { reqFor(it).requestFocus() } } }
 
@@ -691,7 +696,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
 
     LaunchedEffect(homeSignal, apps) {
         if (apps == null) return@LaunchedEffect
-        showPanel = false; menuApp = null; showSettings = false; editField = null
+        showPanel = false; menuApp = null; showSettings = false; editField = null; showDevices = false
         colState.scrollToItem(0)
         // The system hands focus to the first focusable (the bell) as the window appears; keep claiming the
         // first tile for ~2s so we always end up there.
@@ -699,7 +704,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
         val target = (favs.firstOrNull() ?: rest.firstOrNull())?.pkg ?: return@LaunchedEffect
         repeat(12) { runCatching { reqFor(target).requestFocus() }; delay(150) }
     }
-    val overlayOpen = showPanel || menuApp != null || showSettings
+    val overlayOpen = showPanel || menuApp != null || showSettings || showDevices
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     var lastRow by remember { mutableIntStateOf(0) }
@@ -862,7 +867,8 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
             GlyphButton(Lucide.Bell, w, settled, onDown = backToTiles) {
                 launch(ctx, Intent("com.android.tv.action.OPEN_NOTIFICATIONS_PANEL").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
-            GlyphButton(Lucide.Settings, w, settled, onDown = backToTiles) { showPanel = !showPanel }
+            if (bt.available) GlyphButton(if (bt.paired.any { it.connected }) Lucide.BluetoothConnected else Lucide.Bluetooth, w, settled, onDown = backToTiles) { showPanel = false; showDevices = !showDevices }
+            GlyphButton(Lucide.Settings, w, settled, onDown = backToTiles) { showDevices = false; showPanel = !showPanel }
         }
 
         if (movingPkg != null) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = h * 0.06f)
@@ -883,6 +889,8 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
                 showPanel = false; launch(ctx, e.intent)
             }) }
         }, w, h, panelFirst)
+
+        if (showDevices) DevicesModal(w, h, bt, audio, panelFirst, permSignal) { askPerm(bt.neededPermissions()) }
 
         if (showSettings && editField == null) {
             fun mask(v: String) = if (v.isBlank()) "Not set" else if (v.length <= 8) "Set" else "••••" + v.takeLast(4)
@@ -944,7 +952,7 @@ private fun Home(homeSignal: Int, reloadSignal: Int) {
  * waits for key-up, but on the Shield the focus is dropped between the two, so the click never fired. Touch and
  * mouse still work through clickable.
  */
-private fun Modifier.okClick(onClick: () -> Unit): Modifier = this
+internal fun Modifier.okClick(onClick: () -> Unit): Modifier = this
     .onPreviewKeyEvent { e ->
         val k = e.nativeKeyEvent.keyCode
         val ok = k == AKeyEvent.KEYCODE_DPAD_CENTER || k == AKeyEvent.KEYCODE_ENTER || k == AKeyEvent.KEYCODE_NUMPAD_ENTER
@@ -1011,7 +1019,7 @@ private fun GridPanel(title: String, items: List<PanelItem>, w: Dp, h: Dp, first
 }
 
 @Composable
-private fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp, h: Dp, firstReq: FocusRequester, anchor: Rect? = null, panelWidth: Float = 0.25f) {
+internal fun Panel(title: String, items: List<PanelItem>, align: Alignment, w: Dp, h: Dp, firstReq: FocusRequester, anchor: Rect? = null, panelWidth: Float = 0.25f) {
     Box(Modifier.fillMaxSize().background(Ds.Scrim)) {
         val shape = RoundedCornerShape(w.u(Ds.RCard))
         // With an anchor the menu sits beside the tile it belongs to (right side, flipping left near the edge) and is
@@ -1090,7 +1098,7 @@ private fun TextEntry(title: String, hint: String, initial: String, w: Dp, h: Dp
 
 /** The one button style: a full pill. Primary is solid white with dark text; secondary is glass and turns white on focus. */
 @Composable
-private fun PillButton(
+internal fun PillButton(
     label: String, w: Dp, modifier: Modifier = Modifier, primary: Boolean = true, icon: ImageVector? = null,
     onFocus: (Boolean) -> Unit = {}, keys: Modifier = Modifier, onClick: () -> Unit,
 ) {
